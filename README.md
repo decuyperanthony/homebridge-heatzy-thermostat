@@ -5,12 +5,12 @@ written after auditing the existing Heatzy plugins.
 
 Each module appears in Apple Home as a **thermostat**:
 
-| Apple Home | Heatzy |
-|---|---|
-| Chauffer | Confort |
-| Refroidir | Eco (the real fil-pilote Eco, Confort −3.5 °C) |
-| Auto | Heatzy programme on |
-| Éteint | Off |
+| Apple Home | Heatzy                                         |
+| ---------- | ---------------------------------------------- |
+| Chauffer   | Confort                                        |
+| Refroidir  | Eco (the real fil-pilote Eco, Confort −3.5 °C) |
+| Auto       | Heatzy programme on                            |
+| Éteint     | Off                                            |
 
 Optional: a "Hors-gel" switch per radiator (`frostSwitch: true`).
 The temperature shown is only the nominal temperature of the mode: a
@@ -46,7 +46,11 @@ Then add the platform to `~/.homebridge/config.json` (keep this file out of git)
 ```json
 {
   "platforms": [
-    { "platform": "HeatzyThermostat", "username": "<heatzy e-mail>", "password": "<heatzy password>" }
+    {
+      "platform": "HeatzyThermostat",
+      "username": "<heatzy e-mail>",
+      "password": "<heatzy password>"
+    }
   ]
 }
 ```
@@ -55,10 +59,10 @@ Restart `homebridge -P "$(pwd)"` and scan the QR code it prints in Apple Home.
 
 ## Config
 
-| Key | Default | |
-|---|---|---|
-| `username`, `password` | — | Heatzy account |
-| `pollInterval` | 60 | seconds, minimum 30 |
-| `comfortTemperature` | 19 | display only |
-| `frostSwitch` | false | adds a Hors-gel switch |
-| `exclude` | [] | module names or dids to hide |
+| Key                    | Default |                              |
+| ---------------------- | ------- | ---------------------------- |
+| `username`, `password` | —       | Heatzy account               |
+| `pollInterval`         | 60      | seconds, minimum 30          |
+| `comfortTemperature`   | 19      | display only                 |
+| `frostSwitch`          | false   | adds a Hors-gel switch       |
+| `exclude`              | []      | module names or dids to hide |

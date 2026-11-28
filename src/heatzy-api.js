@@ -23,7 +23,13 @@ export class HeatzyError extends Error {
 }
 
 export class HeatzyClient {
-  constructor({ username, password, baseUrl = DEFAULT_BASE_URL, fetchImpl = globalThis.fetch, now = Date.now }) {
+  constructor({
+    username,
+    password,
+    baseUrl = DEFAULT_BASE_URL,
+    fetchImpl = globalThis.fetch,
+    now = Date.now,
+  }) {
     if (!username || !password) {
       throw new Error('Heatzy username and password are required');
     }
@@ -59,7 +65,9 @@ export class HeatzyClient {
       });
     } catch (error) {
       // Network down, DNS failure or timeout: never crash, just report.
-      throw new HeatzyError(`Heatzy cloud unreachable (${error?.name ?? 'Error'}: ${error?.message ?? error})`);
+      throw new HeatzyError(
+        `Heatzy cloud unreachable (${error?.name ?? 'Error'}: ${error?.message ?? error})`,
+      );
     }
 
     const text = await response.text();
