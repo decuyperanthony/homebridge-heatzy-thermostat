@@ -168,6 +168,37 @@ describe('commands from Apple Home', () => {
     ]);
   });
 
+  it('lets the last of two quick taps win', async () => {
+    const { cloud, thermostat } = await setup();
+    const target = thermostat('Chambre').getCharacteristic(
+      Characteristic.TargetHeatingCoolingState,
+    );
+
+    await Promise.all([target.handleSetRequest(AUTO), target.handleSetRequest(HEAT)]);
+
+    expect(cloud.controls.map((call) => call.attrs)).toEqual([
+      { timer_switch: 1 },
+      { timer_switch: 0 },
+      { mode: 'cft' },
+    ]);
+    expect(cloud.module('did-chambre')).toMatchObject({ mode: 'cft', timer_switch: 0 });
+    expect(await target.handleGetRequest()).toBe(HEAT);
+  });
+
+  it('keeps accepting commands after one failed', async () => {
+    const { cloud, thermostat } = await setup();
+    const target = thermostat('Salon').getCharacteristic(Characteristic.TargetHeatingCoolingState);
+
+    cloud.down = true;
+    await expect(target.handleSetRequest(COOL)).rejects.toBe(
+      HAPStatus.SERVICE_COMMUNICATION_FAILURE,
+    );
+    cloud.down = false;
+    await target.handleSetRequest(COOL);
+
+    expect(cloud.module('did-salon').mode).toBe('eco');
+  });
+
   it('does not touch the programme when it is off', async () => {
     const { cloud, thermostat } = await setup();
 

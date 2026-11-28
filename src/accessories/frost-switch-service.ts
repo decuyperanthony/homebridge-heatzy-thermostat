@@ -12,15 +12,15 @@ export class FrostSwitchService {
   readonly #service: Service;
 
   private constructor(context: ServiceContext, service: Service) {
-    const { hap, read, lastKnown, execute } = context;
+    const { hap, read, execute } = context;
     this.#context = context;
     this.#service = service;
     this.#service
       .getCharacteristic(hap.Characteristic.On)
       .onGet(() => read().mode === 'frost')
       .onSet(async (value) => {
-        const programmeOn = lastKnown()?.programmeOn ?? true;
-        await execute(planFrostChange({ on: value === true || value === 1, programmeOn }));
+        const on = value === true || value === 1;
+        await execute(({ programmeOn }) => planFrostChange({ on, programmeOn }));
       });
   }
 
