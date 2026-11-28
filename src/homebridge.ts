@@ -9,4 +9,6 @@ export type PluginApi = Pick<
   'hap' | 'platformAccessory' | 'registerPlatformAccessories' | 'unregisterPlatformAccessories'
 >;
 
-export type PlatformApi = PluginApi & Pick<API, 'on'>;
+export type PlatformApi = PluginApi & {
+  on(event: 'didFinishLaunching' | 'shutdown', listener: () => void): unknown;
+};

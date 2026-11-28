@@ -58,6 +58,12 @@ export class DeviceStore {
     return entry && this.#now() - entry.lastOkAt <= this.#staleAfterMs ? entry.snapshot : null;
   }
 
+  /** The last state ever read, however old, or null if the module never answered. */
+  lastKnown(did: string): DeviceSnapshot | null {
+    const entry = this.#entries.get(did);
+    return entry && Number.isFinite(entry.lastOkAt) ? entry.snapshot : null;
+  }
+
   /** True while a command runs or just ran: a poll must not overwrite it with an older reading. */
   isBusy(did: string): boolean {
     const entry = this.#entries.get(did);

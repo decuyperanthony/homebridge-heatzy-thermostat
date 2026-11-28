@@ -1,4 +1,5 @@
 import { vi } from 'vitest';
+import { parseConfig, type PluginConfig } from '../src/config.js';
 import type { HeatzyDevice } from '../src/heatzy/client.js';
 
 type LogMethod = (message: string) => void;
@@ -28,4 +29,13 @@ export const manualClock = (
       time += ms;
     },
   };
+};
+
+/** A valid plugin config for tests. */
+export const testConfig = (overrides: Record<string, unknown> = {}): PluginConfig => {
+  const parsed = parseConfig({ username: 'test@example.com', password: 'secret', ...overrides });
+  if (!parsed.ok) {
+    throw new Error(`Invalid test config: ${JSON.stringify(parsed.error)}`);
+  }
+  return parsed.value;
 };

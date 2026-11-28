@@ -16,6 +16,7 @@ beforeEach(() => {
 describe('DeviceStore', () => {
   it('has nothing to show before the first reading', () => {
     expect(store.read('did-salon')).toBeNull();
+    store.recordReading('did-unknown', { mode: 'eco', programmeOn: false });
     expect(store.read('did-unknown')).toBeNull();
   });
 
@@ -26,6 +27,15 @@ describe('DeviceStore', () => {
 
     clock.advance(1);
     expect(store.read('did-salon')).toBeNull();
+  });
+
+  it('still knows the last state after it went stale', () => {
+    expect(store.lastKnown('did-salon')).toBeNull();
+    store.recordReading('did-salon', { mode: 'eco', programmeOn: true });
+    clock.advance(10 * STALE_AFTER_MS);
+
+    expect(store.read('did-salon')).toBeNull();
+    expect(store.lastKnown('did-salon')).toEqual({ mode: 'eco', programmeOn: true });
   });
 
   it('applies accepted commands to the snapshot', () => {

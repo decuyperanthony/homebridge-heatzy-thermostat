@@ -1,0 +1,267 @@
+// The plugin end to end: real HAP-NodeJS characteristics, a fake Heatzy cloud over HTTP.
+import * as hap from '@homebridge/hap-nodejs';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
+import { parseConfig } from '../src/config.js';
+import { accessoryUuidSeed, HeatzyPlugin } from '../src/plugin.js';
+import { FAKE_PASSWORD, FAKE_USERNAME, FakeHeatzyCloud } from './fake-heatzy-cloud.js';
+import { fakeHomebridge, required } from './fake-homebridge.js';
+import { HeatzyError } from '../src/heatzy/errors.js';
+import { err, ok } from '../src/result.js';
+import { fakeLog, salon, testConfig } from './helpers.js';
+
+const { Characteristic, HAPStatus, Service } = hap;
+const { OFF, HEAT, COOL, AUTO } = Characteristic.TargetHeatingCoolingState;
+
+const setup = async ({
+  config = {},
+  restoredFromCache = [],
+  cachedFrostSwitch = false,
+  cloudDown = false,
+}: {
+  config?: Record<string, unknown>;
+  /** dids of accessories Homebridge restores from its cache, as a previous run saved them. */
+  restoredFromCache?: readonly string[];
+  cachedFrostSwitch?: boolean;
+  cloudDown?: boolean;
+} = {}) => {
+  const cloud = await FakeHeatzyCloud.start();
+  cloud.down = cloudDown;
+  const homebridge = await fakeHomebridge();
+  const parsed = parseConfig({
+    username: FAKE_USERNAME,
+    password: FAKE_PASSWORD,
+    apiBaseUrl: cloud.url,
+    ...config,
+  });
+  const log = fakeLog();
+  const plugin = new HeatzyPlugin({
+    log,
+    api: homebridge.api,
+    config: required(parsed.ok ? parsed.value : null, 'valid config'),
+  });
+  onTestFinished(async () => {
+    plugin.stop();
+    await cloud.close();
+  });
+
+  const restored = restoredFromCache.map((did) => {
+    const cached = new homebridge.api.platformAccessory(
+      did,
+      hap.uuid.generate(accessoryUuidSeed(did)),
+    );
+    cached.context['device'] = { did, name: did, productName: 'Pilote_SoC' };
+    if (cachedFrostSwitch) {
+      cached.addService(Service.Switch, `${did} Hors-gel`, 'frost');
+    }
+    return cached;
+  });
+  await plugin.start(restored);
+
+  const accessory = (name: string) =>
+    required(
+      homebridge.registered().find((candidate) => candidate.displayName === name) ??
+        restored.find((candidate) => candidate.displayName === name),
+      `accessory ${name}`,
+    );
+  const thermostat = (name: string) =>
+    required(accessory(name).getService(Service.Thermostat), `thermostat ${name}`);
+  return { cloud, homebridge, plugin, log, accessory, thermostat };
+};
+
+describe('discovery', () => {
+  it('shows each module as a thermostat with its current mode', async () => {
+    const { homebridge, thermostat } = await setup();
+
+    expect(homebridge.registered().map((accessory) => accessory.displayName)).toEqual([
+      'Chambre',
+      'Salon',
+    ]);
+    const chambre = thermostat('Chambre');
+    expect(
+      await chambre.getCharacteristic(Characteristic.TargetHeatingCoolingState).handleGetRequest(),
+    ).toBe(COOL);
+    expect(
+      await chambre.getCharacteristic(Characteristic.CurrentTemperature).handleGetRequest(),
+    ).toBe(15.5);
+    expect(
+      await thermostat('Salon')
+        .getCharacteristic(Characteristic.CurrentHeatingCoolingState)
+        .handleGetRequest(),
+    ).toBe(HEAT);
+  });
+
+  it('shows the nominal temperature of the mode, in Celsius', async () => {
+    const { thermostat } = await setup();
+    const chambre = thermostat('Chambre');
+    const target = chambre.getCharacteristic(Characteristic.TargetTemperature);
+    const units = chambre.getCharacteristic(Characteristic.TemperatureDisplayUnits);
+
+    expect(await target.handleGetRequest()).toBe(15.5);
+    expect(await units.handleGetRequest()).toBe(Characteristic.TemperatureDisplayUnits.CELSIUS);
+    await units.handleSetRequest(Characteristic.TemperatureDisplayUnits.FAHRENHEIT);
+
+    await chambre.getCharacteristic(Characteristic.TargetHeatingCoolingState).handleSetRequest(OFF);
+    expect(await target.handleGetRequest()).toBe(10);
+  });
+
+  it('reuses cached accessories, so Apple Home keeps their rooms and scenes', async () => {
+    const { homebridge, accessory } = await setup({ restoredFromCache: ['did-salon'] });
+
+    expect(homebridge.registered().map((candidate) => candidate.displayName)).toEqual(['Chambre']);
+    expect(accessory('did-salon').getService(Service.Thermostat)).toBeDefined();
+  });
+
+  it('hides excluded modules and unregisters modules removed from the account', async () => {
+    const { cloud, homebridge, plugin } = await setup({ config: { exclude: ['salon'] } });
+    expect(homebridge.registered().map((accessory) => accessory.displayName)).toEqual(['Chambre']);
+
+    cloud.modules.delete('did-chambre');
+    await plugin.discover();
+    expect(homebridge.registered()).toEqual([]);
+  });
+
+  it('removes a cached frost switch once the option is turned off', async () => {
+    const { accessory } = await setup({
+      restoredFromCache: ['did-salon'],
+      cachedFrostSwitch: true,
+    });
+
+    expect(accessory('did-salon').getServiceById(Service.Switch, 'frost')).toBeUndefined();
+  });
+});
+
+describe('commands from Apple Home', () => {
+  it('Chauffer sends Confort, Refroidir sends Eco, Auto starts the programme', async () => {
+    const { cloud, thermostat } = await setup();
+    const target = thermostat('Chambre').getCharacteristic(
+      Characteristic.TargetHeatingCoolingState,
+    );
+
+    await target.handleSetRequest(HEAT);
+    expect(cloud.module('did-chambre').mode).toBe('cft');
+
+    await target.handleSetRequest(COOL);
+    expect(cloud.module('did-chambre').mode).toBe('eco');
+
+    await target.handleSetRequest(AUTO);
+    expect(cloud.module('did-chambre').timer_switch).toBe(1);
+    expect(await target.handleGetRequest()).toBe(AUTO);
+
+    await target.handleSetRequest(OFF);
+    expect(cloud.module('did-chambre')).toMatchObject({ mode: 'stop', timer_switch: 0 });
+  });
+
+  it('never mixes the mode with another attribute: real Pilote_Soc modules ignore such writes', async () => {
+    const { cloud, thermostat } = await setup();
+    const target = thermostat('Chambre').getCharacteristic(
+      Characteristic.TargetHeatingCoolingState,
+    );
+
+    for (const value of [AUTO, HEAT, AUTO, COOL, AUTO, OFF]) {
+      await target.handleSetRequest(value);
+    }
+
+    expect(cloud.controls.every((call) => Object.keys(call.attrs).length === 1)).toBe(true);
+    expect(cloud.controls.slice(-2).map((call) => call.attrs)).toEqual([
+      { timer_switch: 0 },
+      { mode: 'stop' },
+    ]);
+  });
+
+  it('does not touch the programme when it is off', async () => {
+    const { cloud, thermostat } = await setup();
+
+    await thermostat('Salon')
+      .getCharacteristic(Characteristic.TargetHeatingCoolingState)
+      .handleSetRequest(COOL);
+
+    expect(cloud.controls).toEqual([{ did: 'did-salon', attrs: { mode: 'eco' } }]);
+  });
+
+  it('offers an optional Hors-gel switch', async () => {
+    const { cloud, accessory } = await setup({ config: { frostSwitch: true } });
+    const frost = required(accessory('Salon').getServiceById(Service.Switch, 'frost'), 'switch');
+    const on = frost.getCharacteristic(Characteristic.On);
+
+    await on.handleSetRequest(true);
+    expect(cloud.module('did-salon').mode).toBe('fro');
+    expect(await on.handleGetRequest()).toBe(true);
+
+    await on.handleSetRequest(false);
+    expect(cloud.module('did-salon').mode).toBe('eco');
+  });
+
+  it('ignores a temperature change: the radiator dial sets Confort', async () => {
+    const { cloud, thermostat } = await setup();
+
+    await thermostat('Salon')
+      .getCharacteristic(Characteristic.TargetTemperature)
+      .handleSetRequest(25);
+
+    expect(cloud.controls).toEqual([]);
+  });
+});
+
+describe('when the Heatzy cloud fails', () => {
+  it('a command answers "No response" instead of crashing Homebridge', async () => {
+    const { cloud, log, thermostat } = await setup();
+    cloud.down = true;
+
+    await expect(
+      thermostat('Salon')
+        .getCharacteristic(Characteristic.TargetHeatingCoolingState)
+        .handleSetRequest(COOL),
+    ).rejects.toBe(HAPStatus.SERVICE_COMMUNICATION_FAILURE);
+    expect(log.error).toHaveBeenCalledWith(expect.stringContaining('HTTP 503'));
+  });
+
+  it('shows "No response" for cached modules when the cloud is down at startup', async () => {
+    const { log, homebridge, thermostat } = await setup({
+      restoredFromCache: ['did-salon'],
+      cloudDown: true,
+    });
+
+    expect(log.error).toHaveBeenCalledWith(expect.stringContaining('Retrying in 5 minutes'));
+    expect(homebridge.registered()).toEqual([]);
+    await expect(
+      thermostat('did-salon')
+        .getCharacteristic(Characteristic.TargetHeatingCoolingState)
+        .handleGetRequest(),
+    ).rejects.toBe(HAPStatus.SERVICE_COMMUNICATION_FAILURE);
+  });
+});
+
+describe('discovery retries', () => {
+  it('lists the modules again 5 minutes after a failure', async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const homebridge = await fakeHomebridge();
+    const client = {
+      listDevices: vi
+        .fn()
+        .mockResolvedValueOnce(err(new HeatzyError({ kind: 'network', message: 'offline' })))
+        .mockResolvedValue(ok([salon])),
+      getReading: vi
+        .fn()
+        .mockResolvedValue(ok({ mode: 'eco', rawMode: 'eco', programmeOn: false })),
+      send: vi.fn(),
+    };
+    const plugin = new HeatzyPlugin({
+      log: fakeLog(),
+      api: homebridge.api,
+      config: testConfig(),
+      client,
+    });
+    onTestFinished(() => {
+      plugin.stop();
+    });
+
+    await plugin.start([]);
+    expect(homebridge.registered()).toEqual([]);
+
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(homebridge.registered().map((accessory) => accessory.displayName)).toEqual(['Salon']);
+  });
+});

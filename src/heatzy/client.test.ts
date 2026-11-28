@@ -158,6 +158,25 @@ describe('failures are results, never exceptions', () => {
     expect(result.ok || result.error.message).toContain('TimeoutError');
   });
 
+  it.each([
+    ['an empty body', ''],
+    ['an HTML page', '<html>Bad gateway</html>'],
+  ])('reports an HTTP error with %s', async (_label, body) => {
+    const stub = new HeatzyClient({
+      username: FAKE_USERNAME,
+      password: FAKE_PASSWORD,
+      fetch: (input) =>
+        Promise.resolve(
+          (input instanceof Request ? input.url : input.toString()).endsWith('/app/login')
+            ? Response.json({ token: 't' })
+            : new Response(body, { status: 502 }),
+        ),
+    });
+    const result = await stub.listDevices();
+
+    expect(result.ok || result.error).toMatchObject({ kind: 'http', status: 502, code: null });
+  });
+
   it('rejects a body that does not match the API', async () => {
     const stub = new HeatzyClient({
       username: FAKE_USERNAME,

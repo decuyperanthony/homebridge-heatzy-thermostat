@@ -125,6 +125,25 @@ describe('Poller schedule', () => {
     poller.stop();
   });
 
+  it('does not plan another round when stopped during one', async () => {
+    let open = (): void => undefined;
+    const gate = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    const { client, poller } = setup(async () => {
+      await gate;
+      return ok(eco);
+    });
+
+    const started = poller.start();
+    poller.stop();
+    open();
+    await started;
+    await vi.advanceTimersByTimeAsync(10 * INTERVAL_MS);
+
+    expect(client.getReading).toHaveBeenCalledTimes(2);
+  });
+
   it('stops for good', async () => {
     const { client, poller } = setup(() => Promise.resolve(ok(eco)));
 
