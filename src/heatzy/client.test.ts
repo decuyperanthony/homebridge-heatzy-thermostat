@@ -6,12 +6,19 @@ import { HeatzyClient } from './client.js';
 let cloud: FakeHeatzyCloud;
 let client: HeatzyClient;
 
-const clientFor = (options: { password?: string; timeoutMs?: number } = {}): HeatzyClient =>
+const clientFor = (
+  options: {
+    password?: string;
+    timeoutMs?: number;
+    writeTimeoutMs?: number;
+    now?: () => number;
+  } = {},
+): HeatzyClient =>
   new HeatzyClient({
     username: FAKE_USERNAME,
-    password: options.password ?? FAKE_PASSWORD,
     baseUrl: cloud.url,
-    ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
+    ...options,
+    password: options.password ?? FAKE_PASSWORD,
   });
 
 beforeEach(async () => {
@@ -175,6 +182,15 @@ describe('failures are results, never exceptions', () => {
     const result = await stub.listDevices();
 
     expect(result.ok || result.error).toMatchObject({ kind: 'http', status: 502, code: null });
+  });
+
+  it("gives a write less time than a read, so a plan fits in HomeKit's 10 s", async () => {
+    cloud.delayMs = 200;
+    const slow = clientFor({ timeoutMs: 2_000, writeTimeoutMs: 50 });
+
+    expect((await slow.listDevices()).ok).toBe(true);
+    const write = await slow.send({ did: 'did-salon', command: { kind: 'set-mode', mode: 'eco' } });
+    expect(write.ok || write.error.message).toContain('TimeoutError');
   });
 
   it('rejects a body that does not match the API', async () => {

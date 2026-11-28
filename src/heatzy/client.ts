@@ -13,6 +13,11 @@ const APPLICATION_ID = 'c70a66ff039d41b4a220e198b0fcc8b3';
 const TOKEN_REFRESH_MARGIN_MS = 5 * 60_000;
 const DEFAULT_TOKEN_LIFETIME_MS = 24 * 3_600_000;
 const DEFAULT_TIMEOUT_MS = 10_000;
+/**
+ * HomeKit gives a write 10 s in all before it reports a timeout and blames the plugin. A plan
+ * has at most two writes, so each one gets 4 s.
+ */
+const DEFAULT_WRITE_TIMEOUT_MS = 4_000;
 const PAGE_SIZE = 100;
 
 export type HeatzyDevice = {
@@ -34,7 +39,10 @@ export type HeatzyClientOptions = {
   readonly baseUrl?: string | undefined;
   readonly fetch?: typeof fetch;
   readonly now?: () => number;
+  /** Timeout of reads and logins. */
   readonly timeoutMs?: number;
+  /** Timeout of each write, shorter so a whole plan fits in HomeKit's 10 s. */
+  readonly writeTimeoutMs?: number;
 };
 
 type Method = 'GET' | 'POST';
@@ -46,6 +54,7 @@ type RequestOptions<S extends z.ZodType> = {
   readonly body?: unknown;
   readonly authenticated?: boolean;
   readonly isRetry?: boolean;
+  readonly timeoutMs?: number;
 };
 
 type Session = { readonly token: string; readonly expiresAt: number };
@@ -98,6 +107,7 @@ export class HeatzyClient {
   readonly #fetch: typeof fetch;
   readonly #now: () => number;
   readonly #timeoutMs: number;
+  readonly #writeTimeoutMs: number;
   #session: Session | null = null;
   #pendingLogin: Promise<Result<Session, HeatzyError>> | null = null;
 
@@ -108,6 +118,7 @@ export class HeatzyClient {
     this.#fetch = options.fetch ?? globalThis.fetch;
     this.#now = options.now ?? Date.now;
     this.#timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    this.#writeTimeoutMs = options.writeTimeoutMs ?? DEFAULT_WRITE_TIMEOUT_MS;
   }
 
   /** Every module bound to the account. */
@@ -174,6 +185,7 @@ export class HeatzyClient {
       path: `/app/control/${encodeURIComponent(did)}`,
       schema: z.unknown(),
       body: { attrs },
+      timeoutMs: this.#writeTimeoutMs,
     });
     return result.ok ? ok(undefined) : result;
   }
@@ -181,7 +193,15 @@ export class HeatzyClient {
   async #request<S extends z.ZodType>(
     options: RequestOptions<S>,
   ): Promise<Result<z.output<S>, HeatzyError>> {
-    const { method, path, schema, body, authenticated = true, isRetry = false } = options;
+    const {
+      method,
+      path,
+      schema,
+      body,
+      authenticated = true,
+      isRetry = false,
+      timeoutMs = this.#timeoutMs,
+    } = options;
 
     let token: string | null = null;
     if (authenticated) {
@@ -196,6 +216,7 @@ export class HeatzyClient {
       method,
       path,
       body,
+      timeoutMs,
       headers: {
         Accept: 'application/json',
         'X-Gizwits-Application-Id': APPLICATION_ID,
@@ -234,18 +255,20 @@ export class HeatzyClient {
     path,
     headers,
     body,
+    timeoutMs,
   }: {
     readonly method: Method;
     readonly path: string;
     readonly headers: Record<string, string>;
     readonly body: unknown;
+    readonly timeoutMs: number;
   }): Promise<Result<HttpReply, HeatzyError>> {
     try {
       const response = await this.#fetch(`${this.#baseUrl}${path}`, {
         method,
         headers,
         body: body === undefined ? null : JSON.stringify(body),
-        signal: AbortSignal.timeout(this.#timeoutMs),
+        signal: AbortSignal.timeout(timeoutMs),
       });
       return ok({ status: response.status, json: parseJson(await response.text()) });
     } catch (error) {
