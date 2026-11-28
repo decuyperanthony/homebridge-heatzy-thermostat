@@ -34,7 +34,8 @@
     "format:check": "prettier --check .",
     "lint": "eslint . --max-warnings=0",
     "prepack": "pnpm build",
-    "smoke": "pnpm build && vitest run --config vitest.smoke.config.ts",
+    "smoke": "pnpm build && pnpm smoke:run",
+    "smoke:run": "vitest run --config vitest.smoke.config.ts",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "typecheck": "tsc --noEmit"
@@ -42,7 +43,7 @@
   "devDependencies": {
     "@eslint/js": "10.0.1",
     "@homebridge/hap-nodejs": "2.3.0",
-    "@types/node": "26.6.6",
+    "@types/node": "22.20.5",
     "@vitest/coverage-v8": "5.1.0",
     "eslint": "10.15.0",
     "globals": "17.14.0",
