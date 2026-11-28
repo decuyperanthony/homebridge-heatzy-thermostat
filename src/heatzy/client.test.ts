@@ -1,17 +1,24 @@
 import { inspect } from 'node:util';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FAKE_PASSWORD, FAKE_USERNAME, FakeHeatzyCloud } from '../../test/fake-heatzy-cloud.js';
 import { HeatzyClient } from './client.js';
 
 let cloud: FakeHeatzyCloud;
 let client: HeatzyClient;
 
-const clientFor = (options: { password?: string; timeoutMs?: number } = {}): HeatzyClient =>
+const clientFor = (
+  options: {
+    password?: string;
+    timeoutMs?: number;
+    writeTimeoutMs?: number;
+    now?: () => number;
+  } = {},
+): HeatzyClient =>
   new HeatzyClient({
     username: FAKE_USERNAME,
-    password: options.password ?? FAKE_PASSWORD,
     baseUrl: cloud.url,
-    ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
+    ...options,
+    password: options.password ?? FAKE_PASSWORD,
   });
 
 beforeEach(async () => {
@@ -128,6 +135,20 @@ describe('session', () => {
     expect(cloud.logins).toBe(0);
   });
 
+  it('waits 15 minutes after a wrong password before trying again', async () => {
+    let now = 1_000_000;
+    const rejected = clientFor({ password: 'wrong', now: () => now });
+
+    await rejected.listDevices();
+    const second = await rejected.getReading('did-salon');
+    expect(second.ok || second.error.kind).toBe('auth');
+    expect(cloud.loginAttempts).toBe(1);
+
+    now += 15 * 60_000;
+    await rejected.listDevices();
+    expect(cloud.loginAttempts).toBe(2);
+  });
+
   it('keeps the credentials out of inspected objects', () => {
     expect(inspect(client, { depth: 5 })).not.toContain(FAKE_PASSWORD);
   });
@@ -175,6 +196,33 @@ describe('failures are results, never exceptions', () => {
     const result = await stub.listDevices();
 
     expect(result.ok || result.error).toMatchObject({ kind: 'http', status: 502, code: null });
+  });
+
+  it("gives a write less time than a read, so a plan fits in HomeKit's 10 s", async () => {
+    cloud.delayMs = 200;
+    const slow = clientFor({ timeoutMs: 2_000, writeTimeoutMs: 50 });
+
+    expect((await slow.listDevices()).ok).toBe(true);
+    const write = await slow.send({ did: 'did-salon', command: { kind: 'set-mode', mode: 'eco' } });
+    expect(write.ok || write.error.message).toContain('TimeoutError');
+  });
+
+  it('stops when the cloud never stops sending modules', async () => {
+    const page = {
+      devices: Array.from({ length: 100 }, (_, index) => ({ did: `did-${String(index)}` })),
+    };
+    const fetch = vi.fn((input: string | URL | Request) =>
+      Promise.resolve(
+        (input instanceof Request ? input.url : input.toString()).endsWith('/app/login')
+          ? Response.json({ token: 't' })
+          : Response.json(page),
+      ),
+    );
+    const endless = new HeatzyClient({ username: FAKE_USERNAME, password: FAKE_PASSWORD, fetch });
+    const result = await endless.listDevices();
+
+    expect(result.ok || result.error.kind).toBe('invalid-response');
+    expect(fetch).toHaveBeenCalledTimes(51); // one login, 50 pages
   });
 
   it('rejects a body that does not match the API', async () => {

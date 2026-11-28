@@ -28,5 +28,5 @@ body:
     id: logs
     attributes:
       label: Homebridge logs
-      description: The lines from [HeatzyThermostat]. Remove your e-mail address before posting.
+      description: The lines of the plugin, prefixed with its name ([Heatzy] by default). Remove your e-mail address before posting.
       render: text

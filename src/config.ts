@@ -3,8 +3,19 @@ import { err, ok, type Result } from './result.js';
 
 const required = { error: 'is required' };
 
+const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+/** The credentials go to this URL: never in clear text over the network. */
+const isSafeBaseUrl = (value: string): boolean => {
+  const url = new URL(value);
+  return (
+    url.protocol === 'https:' || (url.protocol === 'http:' && LOOPBACK_HOSTS.has(url.hostname))
+  );
+};
+
+/** Blank entries (an empty row left in the settings screen) are ignored, not an error. */
 const lowerCaseSet = (entries: readonly string[]): ReadonlySet<string> =>
-  new Set(entries.map((entry) => entry.toLowerCase()));
+  new Set(entries.map((entry) => entry.trim().toLowerCase()).filter((entry) => entry !== ''));
 
 const configSchema = z
   .object({
@@ -16,9 +27,12 @@ const configSchema = z
     comfortTemperature: z.number().min(10).max(28).default(19),
     frostSwitch: z.boolean().default(false),
     /** Module names or dids to hide, case-insensitive. */
-    exclude: z.array(z.string().trim().min(1)).default([]),
+    exclude: z.array(z.string()).default([]),
     /** Not in the settings UI: lets the tests point the plugin at a fake Heatzy cloud. */
-    apiBaseUrl: z.url().optional(),
+    apiBaseUrl: z
+      .url()
+      .refine(isSafeBaseUrl, 'must use https, or http on localhost only')
+      .optional(),
   })
   .transform((config) => ({
     username: config.username,

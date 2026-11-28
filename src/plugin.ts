@@ -92,17 +92,13 @@ export class HeatzyPlugin {
    * stale values, and polling still runs. Never rejects.
    */
   async start(restored: readonly PlatformAccessory[]): Promise<void> {
-    for (const accessory of restored) {
-      this.#accessories.set(accessory.UUID, accessory);
-      const device = cachedDevice(accessory);
-      if (device && !this.#isExcluded(device)) {
-        this.#store.track(device);
-        this.#handlers.set(device.did, this.#attach(accessory.UUID, device));
-      }
-    }
     try {
+      this.#restore(restored);
       await this.discover();
-      this.#discoveryTimer = setInterval(() => void this.discover(), DISCOVERY_INTERVAL_MS);
+      if (this.#stopped) {
+        return; // Homebridge shut down during the first discovery.
+      }
+      this.#discoveryTimer = setInterval(() => void this.#discoverSafely(), DISCOVERY_INTERVAL_MS);
       this.#discoveryTimer.unref();
       await this.#poller.start();
     } catch (error) {
@@ -164,6 +160,32 @@ export class HeatzyPlugin {
     this.#log.info(`Heatzy modules: ${devices.map((device) => device.name).join(', ') || 'none'}`);
   }
 
+  #restore(restored: readonly PlatformAccessory[]): void {
+    for (const accessory of restored) {
+      this.#accessories.set(accessory.UUID, accessory);
+      const device = cachedDevice(accessory);
+      if (device && !this.#isExcluded(device)) {
+        this.#store.track(device);
+        this.#handlers.set(device.did, this.#attach(accessory.UUID, device));
+      }
+    }
+  }
+
+  /**
+   * discover() for timers: an unexpected exception is logged, never left as an unhandled
+   * rejection, which would make Homebridge shut down the whole bridge.
+   */
+  async #discoverSafely(): Promise<void> {
+    if (this.#stopped) {
+      return;
+    }
+    try {
+      await this.discover();
+    } catch (error) {
+      this.#log.error(`Unexpected error while listing the Heatzy modules: ${describeError(error)}`);
+    }
+  }
+
   #attach(uuid: string, device: HeatzyDevice): HeatzyAccessory {
     const cached = this.#accessories.get(uuid);
     const accessory = cached ?? new this.#api.platformAccessory(device.name, uuid);
@@ -198,7 +220,7 @@ export class HeatzyPlugin {
     }
     this.#retryTimer = setTimeout(() => {
       this.#retryTimer = undefined;
-      void this.discover();
+      void this.#discoverSafely();
     }, DISCOVERY_RETRY_MS);
     this.#retryTimer.unref();
   }

@@ -53,9 +53,15 @@ describe('Poller.pollOnce', () => {
     const { store, client, poller } = setup(() => Promise.resolve(ok(eco)));
     store.beginAction('did-salon');
 
-    await poller.pollOnce();
-
+    expect(await poller.pollOnce()).toEqual({ succeeded: 1, failed: 0 });
     expect(client.getReading.mock.calls).toEqual([['did-chambre']]);
+  });
+
+  it('does not count a busy module as a sign that the cloud answers', async () => {
+    const { store, poller } = setup(() => Promise.resolve(err(outage)));
+    store.beginAction('did-salon'); // a tap during the outage
+
+    expect(await poller.pollOnce()).toEqual({ succeeded: 0, failed: 1 });
   });
 
   it('warns once when a module fails, then once when it is back', async () => {

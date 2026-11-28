@@ -12,12 +12,15 @@ pnpm install
 pnpm test
 ```
 
-To try your change with real radiators, build and link the plugin into a local Homebridge:
+To try your change with real radiators, run it in a separate Homebridge, so your usual one (its port, pairing and accessory cache) stays untouched:
 
 ```bash
 pnpm build
-homebridge -D -P .
+mkdir -p .homebridge-dev   # put a config.json with your Heatzy platform and another bridge port in it
+pnpm exec homebridge -D -U ./.homebridge-dev -P . --strict-plugin-resolution
 ```
+
+`.homebridge-dev/` is git-ignored: it holds your Heatzy password.
 
 ## Before you open a pull request
 
@@ -32,7 +35,7 @@ pnpm format && pnpm lint && pnpm typecheck && pnpm test && pnpm smoke
 
 ## Commits
 
-Commits follow [Conventional Commits](https://www.conventionalcommits.org) (`feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `chore:`, `ci:`). Releases and the changelog are generated from them, so the type matters: `feat` makes a minor release, `fix` a patch.
+Commits follow [Conventional Commits](https://www.conventionalcommits.org) (`feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `chore:`, `ci:`). Pull requests get a label (`enhancement`, `bug`…): the release notes are grouped by label.
 
 ## Testing against the real cloud
 
@@ -47,4 +50,4 @@ npm version minor -m "chore: release %s"   # or patch / major
 git push --follow-tags
 ```
 
-The tag starts `.github/workflows/release.yml`: it runs every check again, publishes to npm through [trusted publishing](https://docs.npmjs.com/trusted-publishers) (no stored token, with provenance), and creates the GitHub release with notes generated from the merged pull requests.
+The tag starts `.github/workflows/release.yml`: it checks that the tag matches `package.json` and sits on `main`, runs every check again, publishes to npm through [trusted publishing](https://docs.npmjs.com/trusted-publishers) (no stored token, with provenance), and creates the GitHub release with notes generated from the merged pull requests (see `.github/release.yml`). There is no CHANGELOG file: the GitHub releases are the changelog.

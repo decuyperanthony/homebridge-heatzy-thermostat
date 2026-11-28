@@ -1,7 +1,6 @@
 import type { HAP, PlatformAccessory } from 'homebridge';
 import { describeCommand, runCommands } from '../commands.js';
 import type { DeviceSnapshot, DeviceStore } from '../device-store.js';
-import type { Command } from '../domain/homekit.js';
 import type { HeatzyClient, HeatzyDevice } from '../heatzy/client.js';
 import type { Log } from '../homebridge.js';
 import { FrostSwitchService } from './frost-switch-service.js';
@@ -15,6 +14,8 @@ export class HeatzyAccessory {
   readonly #store: DeviceStore;
   readonly #thermostat: ThermostatService;
   readonly #frostSwitch: FrostSwitchService | null;
+  /** The end of the current chain of plans for this module. */
+  #queue: Promise<void> = Promise.resolve();
 
   constructor({
     hap,
@@ -64,17 +65,22 @@ export class HeatzyAccessory {
         }
         return snapshot;
       },
-      lastKnown: () => store.lastKnown(device.did),
       refreshSoon,
-      execute: async (commands: readonly Command[]) => {
-        const label = commands.map(describeCommand).join(', then ');
-        const result = await runCommands({ client, store, did: device.did, commands });
-        refreshSoon();
-        if (!result.ok) {
-          log.error(`"${device.name}": cannot apply ${label}: ${result.error.message}`);
-          throw noResponse(hap);
-        }
-        log.info(`"${device.name}": ${label}`);
+      execute: (plan) => {
+        const run = this.#queue.then(async () => {
+          // Planned here, not when the tap arrived: a previous plan may have changed the state.
+          const commands = plan({ programmeOn: store.lastKnown(device.did)?.programmeOn ?? true });
+          const label = commands.map(describeCommand).join(', then ');
+          const result = await runCommands({ client, store, did: device.did, commands });
+          refreshSoon();
+          if (!result.ok) {
+            log.error(`"${device.name}": cannot apply ${label}: ${result.error.message}`);
+            throw noResponse(hap);
+          }
+          log.info(`"${device.name}": ${label}`);
+        });
+        this.#queue = run.catch(() => undefined); // a failed plan must not block the next ones
+        return run;
       },
     };
 

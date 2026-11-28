@@ -24,7 +24,7 @@ export class ThermostatService {
   readonly #comfortTemperature: number;
 
   constructor(context: ServiceContext, { comfortTemperature }: { comfortTemperature: number }) {
-    const { hap, accessory, name, read, lastKnown, execute, refreshSoon } = context;
+    const { hap, accessory, name, read, execute, refreshSoon } = context;
     const { Characteristic, Service } = hap;
     this.#context = context;
     this.#comfortTemperature = comfortTemperature;
@@ -43,9 +43,7 @@ export class ThermostatService {
         if (!isTargetState(value)) {
           throw invalidValue(hap);
         }
-        // Unknown programme state: stop it anyway, so it cannot override the new mode.
-        const programmeOn = lastKnown()?.programmeOn ?? true;
-        await execute(planTargetChange({ target: value, programmeOn }));
+        await execute(({ programmeOn }) => planTargetChange({ target: value, programmeOn }));
       });
 
     this.#service

@@ -13,7 +13,16 @@ const APPLICATION_ID = 'c70a66ff039d41b4a220e198b0fcc8b3';
 const TOKEN_REFRESH_MARGIN_MS = 5 * 60_000;
 const DEFAULT_TOKEN_LIFETIME_MS = 24 * 3_600_000;
 const DEFAULT_TIMEOUT_MS = 10_000;
+/**
+ * HomeKit gives a write 10 s in all before it reports a timeout and blames the plugin. A plan
+ * has at most two writes, so each one gets 4 s.
+ */
+const DEFAULT_WRITE_TIMEOUT_MS = 4_000;
 const PAGE_SIZE = 100;
+/** 5,000 modules: far beyond any home, and a stop if the cloud ever ignores `skip`. */
+const MAX_PAGES = 50;
+/** After a wrong password, wait this long before trying again instead of at every poll. */
+const LOGIN_REJECTED_PAUSE_MS = 15 * 60_000;
 
 export type HeatzyDevice = {
   readonly did: string;
@@ -34,7 +43,10 @@ export type HeatzyClientOptions = {
   readonly baseUrl?: string | undefined;
   readonly fetch?: typeof fetch;
   readonly now?: () => number;
+  /** Timeout of reads and logins. */
   readonly timeoutMs?: number;
+  /** Timeout of each write, shorter so a whole plan fits in HomeKit's 10 s. */
+  readonly writeTimeoutMs?: number;
 };
 
 type Method = 'GET' | 'POST';
@@ -46,6 +58,7 @@ type RequestOptions<S extends z.ZodType> = {
   readonly body?: unknown;
   readonly authenticated?: boolean;
   readonly isRetry?: boolean;
+  readonly timeoutMs?: number;
 };
 
 type Session = { readonly token: string; readonly expiresAt: number };
@@ -98,8 +111,10 @@ export class HeatzyClient {
   readonly #fetch: typeof fetch;
   readonly #now: () => number;
   readonly #timeoutMs: number;
+  readonly #writeTimeoutMs: number;
   #session: Session | null = null;
   #pendingLogin: Promise<Result<Session, HeatzyError>> | null = null;
+  #rejectedLogin: { readonly error: HeatzyError; readonly until: number } | null = null;
 
   constructor(options: HeatzyClientOptions) {
     this.#username = options.username;
@@ -108,12 +123,13 @@ export class HeatzyClient {
     this.#fetch = options.fetch ?? globalThis.fetch;
     this.#now = options.now ?? Date.now;
     this.#timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    this.#writeTimeoutMs = options.writeTimeoutMs ?? DEFAULT_WRITE_TIMEOUT_MS;
   }
 
   /** Every module bound to the account. */
   async listDevices(): Promise<Result<readonly HeatzyDevice[], HeatzyError>> {
     let devices: readonly HeatzyDevice[] = [];
-    for (let skip = 0; ; skip += PAGE_SIZE) {
+    for (let skip = 0; skip < MAX_PAGES * PAGE_SIZE; skip += PAGE_SIZE) {
       const page = await this.#request({
         method: 'GET',
         path: `/app/bindings?limit=${String(PAGE_SIZE)}&skip=${String(skip)}`,
@@ -134,6 +150,12 @@ export class HeatzyClient {
         return ok(devices);
       }
     }
+    return err(
+      new HeatzyError({
+        kind: 'invalid-response',
+        message: `Heatzy API kept sending modules after ${String(MAX_PAGES)} pages`,
+      }),
+    );
   }
 
   /** The latest state a module reported to the cloud. */
@@ -174,6 +196,7 @@ export class HeatzyClient {
       path: `/app/control/${encodeURIComponent(did)}`,
       schema: z.unknown(),
       body: { attrs },
+      timeoutMs: this.#writeTimeoutMs,
     });
     return result.ok ? ok(undefined) : result;
   }
@@ -181,7 +204,15 @@ export class HeatzyClient {
   async #request<S extends z.ZodType>(
     options: RequestOptions<S>,
   ): Promise<Result<z.output<S>, HeatzyError>> {
-    const { method, path, schema, body, authenticated = true, isRetry = false } = options;
+    const {
+      method,
+      path,
+      schema,
+      body,
+      authenticated = true,
+      isRetry = false,
+      timeoutMs = this.#timeoutMs,
+    } = options;
 
     let token: string | null = null;
     if (authenticated) {
@@ -196,6 +227,7 @@ export class HeatzyClient {
       method,
       path,
       body,
+      timeoutMs,
       headers: {
         Accept: 'application/json',
         'X-Gizwits-Application-Id': APPLICATION_ID,
@@ -234,18 +266,20 @@ export class HeatzyClient {
     path,
     headers,
     body,
+    timeoutMs,
   }: {
     readonly method: Method;
     readonly path: string;
     readonly headers: Record<string, string>;
     readonly body: unknown;
+    readonly timeoutMs: number;
   }): Promise<Result<HttpReply, HeatzyError>> {
     try {
       const response = await this.#fetch(`${this.#baseUrl}${path}`, {
         method,
         headers,
         body: body === undefined ? null : JSON.stringify(body),
-        signal: AbortSignal.timeout(this.#timeoutMs),
+        signal: AbortSignal.timeout(timeoutMs),
       });
       return ok({ status: response.status, json: parseJson(await response.text()) });
     } catch (error) {
@@ -264,6 +298,9 @@ export class HeatzyClient {
     if (this.#session && this.#session.expiresAt - TOKEN_REFRESH_MARGIN_MS > this.#now()) {
       return ok(this.#session);
     }
+    if (this.#rejectedLogin && this.#rejectedLogin.until > this.#now()) {
+      return err(this.#rejectedLogin.error);
+    }
     // Several accessories may ask at once: they share a single login call.
     this.#pendingLogin ??= this.#logIn().finally(() => {
       this.#pendingLogin = null;
@@ -280,8 +317,13 @@ export class HeatzyClient {
       authenticated: false,
     });
     if (!result.ok) {
+      if (result.error.kind === 'auth') {
+        // Wrong credentials stay wrong: do not hammer the cloud with a login per module and poll.
+        this.#rejectedLogin = { error: result.error, until: this.#now() + LOGIN_REJECTED_PAUSE_MS };
+      }
       return result;
     }
+    this.#rejectedLogin = null;
     const { token, expire_at: expireAt } = result.value;
     this.#session = {
       token,
