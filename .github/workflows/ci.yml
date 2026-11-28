@@ -48,6 +48,6 @@ jobs:
           node-version: ${{ matrix.node }}
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm test
+      - run: pnpm test:coverage
       - name: Smoke test with the real Homebridge binary
         run: pnpm smoke

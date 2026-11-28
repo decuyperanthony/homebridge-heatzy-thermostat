@@ -22,17 +22,21 @@
   "license": "MIT",
   "author": "Anthony de Cuyper",
   "type": "module",
-  "main": "src/index.js",
+  "main": "dist/index.js",
   "files": [
-    "src",
+    "dist",
     "config.schema.json"
   ],
   "scripts": {
+    "build": "pnpm clean && tsc -p tsconfig.build.json",
+    "clean": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\"",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "lint": "eslint . --max-warnings=0",
-    "smoke": "node test/smoke-homebridge.mjs",
+    "prepack": "pnpm build",
+    "smoke": "pnpm build && vitest run --config vitest.smoke.config.ts",
     "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
@@ -52,5 +56,8 @@
   "engines": {
     "homebridge": "^1.8.0 || ^2.0.0",
     "node": "^22.12.0 || ^24.0.0 || ^26.0.0"
+  },
+  "dependencies": {
+    "zod": "4.6.7"
   }
 }

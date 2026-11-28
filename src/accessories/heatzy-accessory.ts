@@ -1,0 +1,93 @@
+import type { HAP, PlatformAccessory } from 'homebridge';
+import { describeCommand, runCommands } from '../commands.js';
+import type { DeviceSnapshot, DeviceStore } from '../device-store.js';
+import type { Command } from '../domain/homekit.js';
+import type { HeatzyClient, HeatzyDevice } from '../heatzy/client.js';
+import type { Log } from '../homebridge.js';
+import { FrostSwitchService } from './frost-switch-service.js';
+import { noResponse } from './hap-status.js';
+import { ThermostatService } from './thermostat-service.js';
+import type { ServiceContext } from './types.js';
+
+/** One Heatzy module in Apple Home: its information, a thermostat and an optional frost switch. */
+export class HeatzyAccessory {
+  readonly #did: string;
+  readonly #store: DeviceStore;
+  readonly #thermostat: ThermostatService;
+  readonly #frostSwitch: FrostSwitchService | null;
+
+  constructor({
+    hap,
+    accessory,
+    device,
+    client,
+    store,
+    log,
+    comfortTemperature,
+    frostSwitch,
+  }: {
+    readonly hap: HAP;
+    readonly accessory: PlatformAccessory;
+    readonly device: HeatzyDevice;
+    readonly client: Pick<HeatzyClient, 'send'>;
+    readonly store: DeviceStore;
+    readonly log: Log;
+    readonly comfortTemperature: number;
+    readonly frostSwitch: boolean;
+  }) {
+    const { Characteristic, Service } = hap;
+    this.#did = device.did;
+    this.#store = store;
+
+    (
+      accessory.getService(Service.AccessoryInformation) ??
+      accessory.addService(Service.AccessoryInformation)
+    )
+      .setCharacteristic(Characteristic.Manufacturer, 'Heatzy')
+      .setCharacteristic(Characteristic.Model, device.productName)
+      .setCharacteristic(Characteristic.SerialNumber, device.did);
+
+    const refreshSoon = (delayMs = 0): void => {
+      setTimeout(() => {
+        this.refresh();
+      }, delayMs).unref();
+    };
+
+    const context: ServiceContext = {
+      hap,
+      accessory,
+      name: device.name,
+      read: (): DeviceSnapshot => {
+        const snapshot = store.read(device.did);
+        if (snapshot === null) {
+          throw noResponse(hap);
+        }
+        return snapshot;
+      },
+      lastKnown: () => store.lastKnown(device.did),
+      refreshSoon,
+      execute: async (commands: readonly Command[]) => {
+        const label = commands.map(describeCommand).join(', then ');
+        const result = await runCommands({ client, store, did: device.did, commands });
+        refreshSoon();
+        if (!result.ok) {
+          log.error(`"${device.name}": cannot apply ${label}: ${result.error.message}`);
+          throw noResponse(hap);
+        }
+        log.info(`"${device.name}": ${label}`);
+      },
+    };
+
+    this.#thermostat = new ThermostatService(context, { comfortTemperature });
+    this.#frostSwitch = FrostSwitchService.sync(context, { enabled: frostSwitch });
+  }
+
+  /** Pushes the stored state to Apple Home, unless it is too old to trust. */
+  refresh(): void {
+    const snapshot = this.#store.read(this.#did);
+    if (snapshot !== null) {
+      this.#thermostat.refresh(snapshot);
+      this.#frostSwitch?.refresh(snapshot);
+    }
+  }
+}
