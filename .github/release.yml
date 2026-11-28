@@ -1,0 +1,11 @@
+# Sections of the generated GitHub release notes, by pull request label.
+changelog:
+  exclude:
+    labels: [dependencies]
+  categories:
+    - title: Features
+      labels: [enhancement]
+    - title: Fixes
+      labels: [bug]
+    - title: Other changes
+      labels: ['*']
