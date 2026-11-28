@@ -68,8 +68,7 @@ export class Poller {
     let failed = 0;
     for (const device of this.#store.devices()) {
       if (this.#store.isBusy(device.did)) {
-        succeeded += 1; // A command just reached the cloud: it proves the cloud answers.
-        continue;
+        continue; // A command is running or just ran: its result is fresher than a reading.
       }
       const reading = await this.#client.getReading(device.did);
       if (!reading.ok) {
