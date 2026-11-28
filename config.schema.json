@@ -2,7 +2,9 @@
   "pluginAlias": "HeatzyThermostat",
   "pluginType": "platform",
   "singular": true,
-  "headerDisplay": "Heatzy fil-pilote modules as thermostats: Chauffer = Confort, Refroidir = Eco, Auto = Heatzy programme, Éteint = Off.",
+  "strictValidation": true,
+  "headerDisplay": "Your Heatzy fil-pilote modules as thermostats in Apple Home: **Chauffer** = Confort, **Refroidir** = Eco, **Auto** = Heatzy programme, **Éteint** = Off. Modules are found from your Heatzy account.",
+  "footerDisplay": "Temperatures in Apple Home are display only: fil pilote sends modes, and the radiator's own dial sets Confort. [Documentation](https://github.com/decuyperanthony/homebridge-heatzy-thermostat#readme)",
   "schema": {
     "type": "object",
     "properties": {
@@ -14,22 +16,26 @@
       "username": {
         "title": "Heatzy e-mail",
         "type": "string",
+        "format": "email",
         "required": true
       },
       "password": {
         "title": "Heatzy password",
         "type": "string",
-        "format": "password",
-        "required": true
+        "required": true,
+        "x-schema-form": { "type": "password" }
       },
       "pollInterval": {
         "title": "Refresh interval (seconds)",
+        "description": "How often each module is read. Changes made on the radiator or in the Heatzy app show up within this delay.",
         "type": "integer",
         "default": 60,
-        "minimum": 30
+        "minimum": 30,
+        "maximum": 3600
       },
       "comfortTemperature": {
-        "title": "Confort temperature shown in Apple Home (°C, display only)",
+        "title": "Confort temperature (°C)",
+        "description": "The temperature set on your radiators' dial, shown in Apple Home for Confort. Eco shows 3.5 °C less.",
         "type": "number",
         "default": 19,
         "minimum": 10,
@@ -41,10 +47,26 @@
         "default": false
       },
       "exclude": {
-        "title": "Modules to hide (name or did)",
+        "title": "Modules to hide",
+        "description": "Module names or dids, as shown in the Heatzy app.",
         "type": "array",
-        "items": { "type": "string" }
+        "items": { "type": "string", "title": "Name or did" }
       }
     }
-  }
+  },
+  "layout": [
+    { "type": "flex", "flex-flow": "row wrap", "items": ["username", "password"] },
+    {
+      "type": "fieldset",
+      "title": "Options",
+      "expandable": true,
+      "items": [
+        "frostSwitch",
+        "comfortTemperature",
+        "pollInterval",
+        { "key": "exclude", "type": "array", "items": ["exclude[]"] },
+        "name"
+      ]
+    }
+  ]
 }

@@ -1,68 +1,139 @@
 # homebridge-heatzy-thermostat
 
-Our own Homebridge plugin for Heatzy fil-pilote modules (Pilote V2 and later),
-written after auditing the existing Heatzy plugins.
+[![CI](https://github.com/decuyperanthony/homebridge-heatzy-thermostat/actions/workflows/ci.yml/badge.svg)](https://github.com/decuyperanthony/homebridge-heatzy-thermostat/actions/workflows/ci.yml)
+[![npm](https://img.shields.io/npm/v/homebridge-heatzy-thermostat)](https://www.npmjs.com/package/homebridge-heatzy-thermostat)
+[![Node](https://img.shields.io/badge/node-22%20%7C%2024%20%7C%2026-339933)](package.json)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-Each module appears in Apple Home as a **thermostat**:
+A [Homebridge](https://homebridge.io) plugin that puts your [Heatzy](https://heatzy.com) fil-pilote modules in Apple Home as **thermostats**, so you can switch electric radiators between Confort, Eco and Off from the Home app, Siri, scenes and automations.
 
-| Apple Home | Heatzy                                         |
-| ---------- | ---------------------------------------------- |
-| Chauffer   | Confort                                        |
-| Refroidir  | Eco (the real fil-pilote Eco, Confort −3.5 °C) |
-| Auto       | Heatzy programme on                            |
-| Éteint     | Off                                            |
+| Apple Home                   | Heatzy                                                    |
+| ---------------------------- | --------------------------------------------------------- |
+| **Chauffer** (Heat)          | Confort                                                   |
+| **Refroidir** (Cool)         | Eco, the real fil-pilote Eco (about 3.5 °C below Confort) |
+| **Auto**                     | The Heatzy programme set in the Heatzy app                |
+| **Éteint** (Off)             | Off                                                       |
+| Optional **Hors-gel** switch | Frost protection                                          |
 
-Optional: a "Hors-gel" switch per radiator (`frostSwitch: true`).
-The temperature shown is only the nominal temperature of the mode: a
-fil-pilote module has no sensor, and the radiator's own dial sets Confort.
+"Refroidir" never starts an air conditioner: HomeKit thermostats simply have no better word for a lower setting.
 
-## Why not an existing plugin
+## Features
 
-- No runtime dependency (built-in `fetch`), Homebridge 1.8+ and 2.x, Node 20/22/24.
-- Modules are found automatically from the Heatzy account.
-- Cloud or network down: commands fail cleanly ("No response" in Apple Home)
-  instead of crashing Homebridge, and polling backs off up to 10 minutes.
-- One shared login, token refreshed 5 minutes before expiry, re-login on 9004.
-- Credentials only go to `euapi.gizwits.com` and are never logged.
+- **Finds your modules by itself** from your Heatzy account. Modules added or removed in the Heatzy app follow within a few hours.
+- **Honest state.** If the Heatzy cloud cannot be reached for a few minutes, Apple Home shows "No response" instead of a stale or guessed mode. Commands that fail are reported the same way, and Homebridge never crashes.
+- **Gentle with the cloud.** One shared login, renewed before it expires. Polling every 60 s by default, backing off up to 10 minutes while the cloud is down.
+- **Keeps your Home setup.** Accessory identifiers are stable, so rooms, names and scenes survive updates.
+- **Private.** Your credentials only go to Heatzy's official cloud (`euapi.gizwits.com`) and are never logged. No analytics.
 
-## Test
+## Requirements
+
+- A Heatzy **Pilote V2 or later** (the Heatzy app lists them as `Pilote_Soc`). Pilote V1 modules use another protocol and are not supported.
+- Homebridge 1.8 or 2.x, on Node.js 22, 24 or 26.
+
+## Installation
+
+In the Homebridge UI, open **Plugins**, search for **Heatzy Thermostat**, install it, then fill in your Heatzy e-mail and password in its settings.
+
+Or from a terminal:
 
 ```bash
-npm install
-npm test        # 21 tests against a fake Heatzy cloud
-npm run smoke   # starts the real Homebridge binary with the plugin
+npm install -g homebridge-heatzy-thermostat
 ```
 
-## Try it on a Mac
+## Configuration
 
-```bash
-npm install -g homebridge            # Homebridge itself
-cd homebridge-heatzy-thermostat && npm install
-homebridge -P "$(pwd)"               # first run creates ~/.homebridge
-```
-
-Then add the platform to `~/.homebridge/config.json` (keep this file out of git):
+The settings screen in the Homebridge UI writes this for you. By hand, add a platform to `config.json`:
 
 ```json
 {
   "platforms": [
     {
       "platform": "HeatzyThermostat",
-      "username": "<heatzy e-mail>",
-      "password": "<heatzy password>"
+      "username": "you@example.com",
+      "password": "your Heatzy password"
     }
   ]
 }
 ```
 
-Restart `homebridge -P "$(pwd)"` and scan the QR code it prints in Apple Home.
+| Key                    | Default    | Description                                                                                                                        |
+| ---------------------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `username`, `password` | (required) | Your Heatzy account. Until both are set, the plugin stays idle.                                                                    |
+| `pollInterval`         | `60`       | Seconds between two reads of each module, 30 to 3600. Changes made on the radiator or in the Heatzy app show up within this delay. |
+| `comfortTemperature`   | `19`       | The Confort temperature set on your radiators' dial. Display only (see below).                                                     |
+| `frostSwitch`          | `false`    | Adds a "Hors-gel" switch per radiator.                                                                                             |
+| `exclude`              | `[]`       | Module names or dids to hide, case-insensitive.                                                                                    |
 
-## Config
+### About temperatures
 
-| Key                    | Default |                              |
-| ---------------------- | ------- | ---------------------------- |
-| `username`, `password` | —       | Heatzy account               |
-| `pollInterval`         | 60      | seconds, minimum 30          |
-| `comfortTemperature`   | 19      | display only                 |
-| `frostSwitch`          | false   | adds a Hors-gel switch       |
-| `exclude`              | []      | module names or dids to hide |
+A fil-pilote module sends **orders** (Confort, Eco, Hors-gel, Off), not temperatures, and has no sensor. The temperature shown in Apple Home is only a hint for the current mode: Confort shows `comfortTemperature`, Eco 3.5 °C less, Hors-gel 7 °C, Off 10 °C. Changing the temperature in Apple Home does nothing: the radiator's own dial sets Confort.
+
+### Siri
+
+Siri only knows the HomeKit words: heat, cool, auto and off. It does not know "Confort": in testing, "mets le radiateur sur confort" selected Auto. For reliable voice control, create scenes in the Home app named "Confort" and "Éco".
+
+## Troubleshooting
+
+| Symptom                                                                        | What to check                                                                                                                            |
+| ------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| "Not configured yet" in the logs                                               | Add your Heatzy e-mail and password in the plugin settings.                                                                              |
+| "Cannot list the Heatzy modules … HTTP 400 (user not exist or password wrong)" | Your Heatzy credentials. Try them in the Heatzy app.                                                                                     |
+| "No response" in Apple Home                                                    | The Heatzy cloud or your internet connection is down. The plugin retries on its own; the logs say when a module "answers again".         |
+| "reports an unknown mode"                                                      | The module is probably a Pilote V1, which is not supported.                                                                              |
+| A radiator does not follow the Heatzy programme any more                       | Choosing Chauffer, Refroidir or Éteint stops the programme on purpose, so it cannot override your choice. Choose Auto to start it again. |
+
+## How it works
+
+```mermaid
+flowchart LR
+  home["Apple Home, Siri"] <-->|HAP| platform
+  subgraph plugin [homebridge-heatzy-thermostat]
+    platform["HeatzyPlatform<br/>validates the config"] --> core["HeatzyPlugin<br/>discovery"]
+    core --> accessory["HeatzyAccessory<br/>thermostat, frost switch"]
+    accessory -->|"plan of commands"| domain["domain/<br/>pure mapping"]
+    accessory --> store["DeviceStore<br/>state and freshness"]
+    poller["Poller<br/>pacing and backoff"] --> store
+    accessory --> client
+    poller --> client
+    core --> client["HeatzyClient<br/>Result and Zod"]
+  end
+  client <-->|HTTPS| cloud["Heatzy cloud<br/>euapi.gizwits.com"]
+```
+
+- **`domain/`** is pure TypeScript with no Homebridge import: the mapping between fil-pilote modes and HomeKit states, and the list of writes a choice in Apple Home needs. Most of the behaviour is tested there, without any network.
+- **`HeatzyClient`** never throws. Every call returns a `Result`, and every response is validated with [Zod](https://zod.dev) before use. The credentials live in private class fields, so they cannot leak through a logged object.
+- **`DeviceStore`** knows how fresh each module's state is. Past five poll intervals (five minutes at least), reads answer "No response". After a command, polling leaves the module alone for 15 s, so the Home app does not flicker back while the cloud catches up.
+- **`Poller`** paces the reads, doubles the delay after each round where every module failed, and logs changes ("cannot read", "answers again") rather than every failure.
+- **`HeatzyPlatform`** checks the config and does nothing more until it is valid, as [Homebridge verification](https://github.com/homebridge/plugins/wiki/Verified-Plugins) requires.
+
+### Lessons from real hardware
+
+The first version was tested on real radiators and **did nothing**: every command was answered `200 OK`, and no radiator changed. The plugin sent the mode and "programme off" in one write, `{ mode: 1, timer_switch: 0 }`. Pilote_Soc modules accept such a write, then silently ignore all of it. Two rules came out of it:
+
+1. **One attribute per write, the mode as a string** (`"eco"`, not `1`). The client's only write method takes a single `Command`, so a mixed write cannot even be written.
+2. **Trust the device, not the status code.** The fake Heatzy cloud used in the tests reproduces this behaviour, and a named regression test checks that no write ever mixes attributes.
+
+## Development
+
+```bash
+pnpm install
+pnpm test            # unit and integration tests (Vitest)
+pnpm smoke           # builds, then runs the real Homebridge binary with the plugin
+pnpm lint && pnpm typecheck && pnpm format:check
+```
+
+| Level       | Where                 | What                                                                  |
+| ----------- | --------------------- | --------------------------------------------------------------------- |
+| Unit        | `src/**/*.test.ts`    | Domain, config, client, store, poller, with fakes and a manual clock  |
+| Integration | `test/plugin.test.ts` | Real HAP-NodeJS characteristics against a fake Heatzy cloud over HTTP |
+| Smoke       | `test/smoke/`         | The real Homebridge binary on `dist/`, configured and not             |
+
+CI runs everything on Node 22, 24 and 26, with coverage thresholds. TypeScript is strict, and ESLint enforces the house rules: no `any`, no type assertions, `type` over `interface`, arrow functions. Contributions are welcome, see [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Disclaimer
+
+This project is not affiliated with Heatzy. It uses the same public cloud API as the Heatzy app.
+
+## License
+
+[MIT](LICENSE) © Anthony de Cuyper
