@@ -6,7 +6,20 @@ import type { PlatformApi } from '../src/homebridge.js';
 
 type PlatformAccessoryClass = PlatformApi['platformAccessory'];
 
-const isClass = (value: unknown): value is PlatformAccessoryClass => typeof value === 'function';
+/** Checks what can be checked at runtime: the class name and the methods the plugin calls. */
+const isPlatformAccessoryClass = (value: unknown): value is PlatformAccessoryClass => {
+  if (typeof value !== 'function' || value.name !== 'PlatformAccessory') {
+    return false;
+  }
+  const prototype: unknown = value.prototype;
+  return (
+    typeof prototype === 'object' &&
+    prototype !== null &&
+    ['getService', 'addService', 'getServiceById', 'removeService'].every((method) =>
+      Reflect.has(prototype, method),
+    )
+  );
+};
 
 /** Homebridge exports only the PlatformAccessory type: load the class from its own file. */
 const loadPlatformAccessory = async (): Promise<PlatformAccessoryClass> => {
@@ -16,7 +29,7 @@ const loadPlatformAccessory = async (): Promise<PlatformAccessoryClass> => {
     typeof module === 'object' &&
     module !== null &&
     'PlatformAccessory' in module &&
-    isClass(module.PlatformAccessory)
+    isPlatformAccessoryClass(module.PlatformAccessory)
   ) {
     return module.PlatformAccessory;
   }
