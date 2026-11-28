@@ -1,0 +1,59 @@
+import { z } from 'zod';
+import { err, ok, type Result } from './result.js';
+
+const required = { error: 'is required' };
+
+const lowerCaseSet = (entries: readonly string[]): ReadonlySet<string> =>
+  new Set(entries.map((entry) => entry.toLowerCase()));
+
+const configSchema = z
+  .object({
+    username: z.string(required).trim().min(1, required),
+    password: z.string(required).min(1, required),
+    /** Seconds between two reads of every module. */
+    pollInterval: z.number().int().min(30).max(3600).default(60),
+    /** The Confort temperature set on the radiators' own dial. Display only. */
+    comfortTemperature: z.number().min(10).max(28).default(19),
+    frostSwitch: z.boolean().default(false),
+    /** Module names or dids to hide, case-insensitive. */
+    exclude: z.array(z.string().trim().min(1)).default([]),
+    /** Not in the settings UI: lets the tests point the plugin at a fake Heatzy cloud. */
+    apiBaseUrl: z.url().optional(),
+  })
+  .transform((config) => ({
+    username: config.username,
+    password: config.password,
+    pollIntervalMs: config.pollInterval * 1000,
+    comfortTemperature: config.comfortTemperature,
+    frostSwitch: config.frostSwitch,
+    excluded: lowerCaseSet(config.exclude),
+    apiBaseUrl: config.apiBaseUrl,
+  }));
+
+export type PluginConfig = z.output<typeof configSchema>;
+
+export type ConfigError =
+  | { readonly kind: 'not-configured' }
+  | { readonly kind: 'invalid'; readonly issues: readonly string[] };
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null;
+
+/**
+ * Validates the platform block of config.json. A block without credentials is "not configured":
+ * Homebridge verification requires the plugin to stay idle until the user sets it up.
+ */
+export const parseConfig = (raw: unknown): Result<PluginConfig, ConfigError> => {
+  if (!isRecord(raw) || (raw['username'] === undefined && raw['password'] === undefined)) {
+    return err({ kind: 'not-configured' });
+  }
+  const parsed = configSchema.safeParse(raw);
+  if (!parsed.success) {
+    // Zod messages never contain the input, so the password cannot leak into the logs.
+    const issues = parsed.error.issues.map(
+      (issue) => `${issue.path.map(String).join('.') || 'config'}: ${issue.message}`,
+    );
+    return err({ kind: 'invalid', issues });
+  }
+  return ok(parsed.data);
+};
