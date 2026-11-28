@@ -1,0 +1,50 @@
+{
+  "pluginAlias": "HeatzyThermostat",
+  "pluginType": "platform",
+  "singular": true,
+  "headerDisplay": "Heatzy fil-pilote modules as thermostats: Chauffer = Confort, Refroidir = Eco, Auto = Heatzy programme, Éteint = Off.",
+  "schema": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "title": "Name",
+        "type": "string",
+        "default": "Heatzy"
+      },
+      "username": {
+        "title": "Heatzy e-mail",
+        "type": "string",
+        "required": true
+      },
+      "password": {
+        "title": "Heatzy password",
+        "type": "string",
+        "format": "password",
+        "required": true
+      },
+      "pollInterval": {
+        "title": "Refresh interval (seconds)",
+        "type": "integer",
+        "default": 60,
+        "minimum": 30
+      },
+      "comfortTemperature": {
+        "title": "Confort temperature shown in Apple Home (°C, display only)",
+        "type": "number",
+        "default": 19,
+        "minimum": 10,
+        "maximum": 28
+      },
+      "frostSwitch": {
+        "title": "Add a \"Hors-gel\" switch for each radiator",
+        "type": "boolean",
+        "default": false
+      },
+      "exclude": {
+        "title": "Modules to hide (name or did)",
+        "type": "array",
+        "items": { "type": "string" }
+      }
+    }
+  }
+}
