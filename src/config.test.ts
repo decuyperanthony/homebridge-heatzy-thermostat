@@ -55,6 +55,17 @@ describe('parseConfig', () => {
     });
   });
 
+  it.each(['http://127.0.0.1:8080', 'https://eu.example.com'])('accepts the API URL %s', (url) => {
+    expect(parseConfig({ ...credentials, apiBaseUrl: url }).ok).toBe(true);
+  });
+
+  it('refuses to send the credentials in clear text over the network', () => {
+    expect(parseConfig({ ...credentials, apiBaseUrl: 'http://example.com' })).toEqual({
+      ok: false,
+      error: { kind: 'invalid', issues: ['apiBaseUrl: must use https, or http on localhost only'] },
+    });
+  });
+
   it('never repeats the password in an error', () => {
     const result = parseConfig({ username: 'me@example.com', password: 12345678 });
 
