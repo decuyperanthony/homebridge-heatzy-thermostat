@@ -10,10 +10,12 @@ export async function startFakeHeatzy({ devices, tokenTtlSeconds = 3600 } = {}) 
     down: false,
     tokens: new Set(),
     devices: new Map(
-      (devices ?? [
-        { did: 'did-chambre', dev_alias: 'Chambre', mode: 'eco', timer_switch: 0 },
-        { did: 'did-salon', dev_alias: 'Salon', mode: 'cft', timer_switch: 0 },
-      ]).map((d) => [d.did, { product_name: 'Pilote_SoC', ...d }]),
+      (
+        devices ?? [
+          { did: 'did-chambre', dev_alias: 'Chambre', mode: 'eco', timer_switch: 0 },
+          { did: 'did-salon', dev_alias: 'Salon', mode: 'cft', timer_switch: 0 },
+        ]
+      ).map((d) => [d.did, { product_name: 'Pilote_SoC', ...d }]),
     ),
   };
 
@@ -37,7 +39,11 @@ export async function startFakeHeatzy({ devices, tokenTtlSeconds = 3600 } = {}) 
       state.logins += 1;
       const token = `tok-${state.logins}`;
       state.tokens.add(token);
-      return send(200, { token, uid: 'u1', expire_at: Math.floor(Date.now() / 1000) + tokenTtlSeconds });
+      return send(200, {
+        token,
+        uid: 'u1',
+        expire_at: Math.floor(Date.now() / 1000) + tokenTtlSeconds,
+      });
     }
 
     if (!state.tokens.has(req.headers['x-gizwits-user-token'])) {
@@ -61,7 +67,11 @@ export async function startFakeHeatzy({ devices, tokenTtlSeconds = 3600 } = {}) 
     if (req.method === 'GET' && m) {
       const d = state.devices.get(decodeURIComponent(m[1]));
       if (!d) return send(404, { error_message: 'no device' });
-      return send(200, { did: d.did, updated_at: Math.floor(Date.now() / 1000), attr: { mode: d.mode, timer_switch: d.timer_switch } });
+      return send(200, {
+        did: d.did,
+        updated_at: Math.floor(Date.now() / 1000),
+        attr: { mode: d.mode, timer_switch: d.timer_switch },
+      });
     }
 
     m = url.pathname.match(/^\/app\/control\/([^/]+)$/);

@@ -25,7 +25,9 @@ export class HeatzyThermostat {
       .setCharacteristic(Characteristic.Model, device.productName)
       .setCharacteristic(Characteristic.SerialNumber, device.did);
 
-    this.thermostat = accessory.getService(Service.Thermostat) ?? accessory.addService(Service.Thermostat, device.name);
+    this.thermostat =
+      accessory.getService(Service.Thermostat) ??
+      accessory.addService(Service.Thermostat, device.name);
 
     this.thermostat
       .getCharacteristic(Characteristic.CurrentHeatingCoolingState)
@@ -61,7 +63,8 @@ export class HeatzyThermostat {
 
     const existingFrost = accessory.getServiceById(Service.Switch, 'frost');
     if (platform.frostSwitch) {
-      this.frost = existingFrost ?? accessory.addService(Service.Switch, `${device.name} Hors-gel`, 'frost');
+      this.frost =
+        existingFrost ?? accessory.addService(Service.Switch, `${device.name} Hors-gel`, 'frost');
       this.frost
         .getCharacteristic(Characteristic.On)
         .onGet(() => this.state().mode === Mode.FROST)
@@ -132,7 +135,10 @@ export class HeatzyThermostat {
     const C = this.Characteristic;
     const temp = nominalTemperature(mode, this.platform.comfortTemp);
     this.thermostat.updateCharacteristic(C.CurrentHeatingCoolingState, currentStateForMode(mode));
-    this.thermostat.updateCharacteristic(C.TargetHeatingCoolingState, targetStateFor(mode, programmeOn));
+    this.thermostat.updateCharacteristic(
+      C.TargetHeatingCoolingState,
+      targetStateFor(mode, programmeOn),
+    );
     this.thermostat.updateCharacteristic(C.CurrentTemperature, temp);
     this.thermostat.updateCharacteristic(C.TargetTemperature, Math.max(7, temp));
     this.frost?.updateCharacteristic(C.On, mode === Mode.FROST);

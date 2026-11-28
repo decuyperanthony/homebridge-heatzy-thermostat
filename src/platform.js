@@ -24,7 +24,9 @@ export class HeatzyPlatform {
     this.stopped = false;
 
     if (!this.config.username || !this.config.password) {
-      this.log.error('Missing Heatzy username or password: open the plugin settings. The plugin is disabled.');
+      this.log.error(
+        'Missing Heatzy username or password: open the plugin settings. The plugin is disabled.',
+      );
       return;
     }
 
@@ -91,7 +93,15 @@ export class HeatzyPlatform {
         this.log.info(`Added "${device.name}" (${device.productName})`);
       }
       accessory.context.device = device;
-      this.states.set(device.did, this.states.get(device.did) ?? { mode: null, programmeOn: false, lastOkAt: 0, lastActionAt: 0 });
+      this.states.set(
+        device.did,
+        this.states.get(device.did) ?? {
+          mode: null,
+          programmeOn: false,
+          lastOkAt: 0,
+          lastActionAt: 0,
+        },
+      );
       this.handlers.set(device.did, new HeatzyThermostat(this, accessory, device));
     }
 
@@ -127,7 +137,9 @@ export class HeatzyPlatform {
         const latest = await this.client.getState(did);
         const mode = modeFromApi(latest.rawMode);
         if (mode === null) {
-          this.log.warn(`Unknown mode "${latest.rawMode}" for ${did}: is it a Heatzy Pilote V1? Only V2 and later are supported.`);
+          this.log.warn(
+            `Unknown mode "${latest.rawMode}" for ${did}: is it a Heatzy Pilote V1? Only V2 and later are supported.`,
+          );
         }
         // Ignore an answer that arrived after a user action started.
         if (Date.now() - state.lastActionAt >= USER_ACTION_GRACE_MS) {
@@ -139,7 +151,9 @@ export class HeatzyPlatform {
         this.handlers.get(did)?.refresh();
       } catch (error) {
         anyFailed = true;
-        this.log.warn(`Heatzy poll failed for "${this.handlers.get(did)?.name ?? did}": ${error.message}`);
+        this.log.warn(
+          `Heatzy poll failed for "${this.handlers.get(did)?.name ?? did}": ${error.message}`,
+        );
       }
     }
 

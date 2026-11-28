@@ -1,6 +1,6 @@
 // Runs the platform inside a minimal Homebridge API built on the real
 // HAP-NodeJS, against the fake Heatzy cloud.
-import { test } from 'node:test';
+import { onTestFinished, test } from 'vitest';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import * as hap from '@homebridge/hap-nodejs';
@@ -19,7 +19,8 @@ function makeApi() {
   api.hap = hap;
   api.platformAccessory = PlatformAccessory;
   api.registered = [];
-  api.registerPlatformAccessories = (_plugin, _platform, accessories) => api.registered.push(...accessories);
+  api.registerPlatformAccessories = (_plugin, _platform, accessories) =>
+    api.registered.push(...accessories);
   api.unregisterPlatformAccessories = (_plugin, _platform, accessories) => {
     api.registered = api.registered.filter((a) => !accessories.includes(a));
   };
@@ -28,7 +29,7 @@ function makeApi() {
 
 const silentLog = Object.assign(() => {}, { info() {}, warn() {}, error() {}, debug() {} });
 
-async function setup(t, extraConfig = {}) {
+async function setup(extraConfig = {}) {
   const fake = await startFakeHeatzy();
   const api = makeApi();
   const platform = new HeatzyPlatform(
@@ -36,7 +37,7 @@ async function setup(t, extraConfig = {}) {
     { username: 'test@example.com', password: 'secret', apiBaseUrl: fake.url, ...extraConfig },
     api,
   );
-  t.after(async () => {
+  onTestFinished(async () => {
     platform.stop();
     await fake.close();
   });
@@ -46,18 +47,29 @@ async function setup(t, extraConfig = {}) {
   return { fake, api, platform, byName, thermostat };
 }
 
-test('discovers each module as a thermostat with its current mode', async (t) => {
-  const { api, thermostat } = await setup(t);
+test('discovers each module as a thermostat with its current mode', async () => {
+  const { api, thermostat } = await setup();
   assert.deepEqual(api.registered.map((a) => a.displayName).sort(), ['Chambre', 'Salon']);
 
   const chambre = thermostat('Chambre');
-  assert.equal(await chambre.getCharacteristic(Characteristic.TargetHeatingCoolingState).handleGetRequest(), 2); // Eco = Cool
-  assert.equal(await chambre.getCharacteristic(Characteristic.CurrentTemperature).handleGetRequest(), 15.5);
-  assert.equal(await thermostat('Salon').getCharacteristic(Characteristic.CurrentHeatingCoolingState).handleGetRequest(), 1); // Confort = Heat
+  assert.equal(
+    await chambre.getCharacteristic(Characteristic.TargetHeatingCoolingState).handleGetRequest(),
+    2,
+  ); // Eco = Cool
+  assert.equal(
+    await chambre.getCharacteristic(Characteristic.CurrentTemperature).handleGetRequest(),
+    15.5,
+  );
+  assert.equal(
+    await thermostat('Salon')
+      .getCharacteristic(Characteristic.CurrentHeatingCoolingState)
+      .handleGetRequest(),
+    1,
+  ); // Confort = Heat
 });
 
-test('Apple Home "Chauffer" sends Confort, "Refroidir" sends Eco, "Auto" starts the programme', async (t) => {
-  const { fake, thermostat } = await setup(t);
+test('Apple Home "Chauffer" sends Confort, "Refroidir" sends Eco, "Auto" starts the programme', async () => {
+  const { fake, thermostat } = await setup();
   const target = thermostat('Chambre').getCharacteristic(Characteristic.TargetHeatingCoolingState);
 
   const device = fake.state.devices.get('did-chambre');
@@ -78,20 +90,28 @@ test('Apple Home "Chauffer" sends Confort, "Refroidir" sends Eco, "Auto" starts 
   // Programme running: it is stopped in its own write, then the mode is sent alone.
   const before = fake.state.controls.length;
   await target.handleSetRequest(0);
-  assert.deepEqual(fake.state.controls.slice(before).map((c) => c.attrs), [{ timer_switch: 0 }, { mode: 'stop' }]);
+  assert.deepEqual(
+    fake.state.controls.slice(before).map((c) => c.attrs),
+    [{ timer_switch: 0 }, { mode: 'stop' }],
+  );
   assert.equal(device.timer_switch, 0);
   assert.equal(device.mode, 'stop');
 });
 
-test('a mode change does not touch timer_switch when the programme is off', async (t) => {
-  const { fake, thermostat } = await setup(t);
-  await thermostat('Salon').getCharacteristic(Characteristic.TargetHeatingCoolingState).handleSetRequest(2);
-  assert.deepEqual(fake.state.controls.map((c) => c.attrs), [{ mode: 'eco' }]);
+test('a mode change does not touch timer_switch when the programme is off', async () => {
+  const { fake, thermostat } = await setup();
+  await thermostat('Salon')
+    .getCharacteristic(Characteristic.TargetHeatingCoolingState)
+    .handleSetRequest(2);
+  assert.deepEqual(
+    fake.state.controls.map((c) => c.attrs),
+    [{ mode: 'eco' }],
+  );
   assert.equal(fake.state.devices.get('did-salon').mode, 'eco');
 });
 
-test('optional Hors-gel switch', async (t) => {
-  const { fake, byName } = await setup(t, { frostSwitch: true });
+test('optional Hors-gel switch', async () => {
+  const { fake, byName } = await setup({ frostSwitch: true });
   const frost = byName('Salon').getServiceById(Service.Switch, 'frost');
   assert.ok(frost, 'frost switch exists');
   await frost.getCharacteristic(Characteristic.On).handleSetRequest(true);
@@ -100,31 +120,41 @@ test('optional Hors-gel switch', async (t) => {
   assert.equal(await frost.getCharacteristic(Characteristic.On).handleGetRequest(), true);
 });
 
-test('changing the temperature in Apple Home sends nothing to the radiator', async (t) => {
-  const { fake, thermostat } = await setup(t);
-  await thermostat('Salon').getCharacteristic(Characteristic.TargetTemperature).handleSetRequest(25);
+test('changing the temperature in Apple Home sends nothing to the radiator', async () => {
+  const { fake, thermostat } = await setup();
+  await thermostat('Salon')
+    .getCharacteristic(Characteristic.TargetTemperature)
+    .handleSetRequest(25);
   assert.equal(fake.state.controls.length, 0);
 });
 
-test('cloud down: a command fails cleanly instead of crashing Homebridge', async (t) => {
-  const { fake, thermostat } = await setup(t);
+test('cloud down: a command fails cleanly instead of crashing Homebridge', async () => {
+  const { fake, thermostat } = await setup();
   fake.state.down = true;
   const target = thermostat('Salon').getCharacteristic(Characteristic.TargetHeatingCoolingState);
-  await assert.rejects(target.handleSetRequest(2), (err) => err === hap.HAPStatus.SERVICE_COMMUNICATION_FAILURE);
-});
-
-test('stale data shows "No response" instead of a wrong state', async (t) => {
-  const { platform, thermostat } = await setup(t);
-  platform.states.get('did-salon').lastOkAt = 0;
   await assert.rejects(
-    thermostat('Salon').getCharacteristic(Characteristic.TargetHeatingCoolingState).handleGetRequest(),
+    target.handleSetRequest(2),
     (err) => err === hap.HAPStatus.SERVICE_COMMUNICATION_FAILURE,
   );
 });
 
-test('excluded modules are hidden, and removed ones are unregistered', async (t) => {
-  const { api, platform, fake } = await setup(t, { exclude: ['Salon'] });
-  assert.deepEqual(api.registered.map((a) => a.displayName), ['Chambre']);
+test('stale data shows "No response" instead of a wrong state', async () => {
+  const { platform, thermostat } = await setup();
+  platform.states.get('did-salon').lastOkAt = 0;
+  await assert.rejects(
+    thermostat('Salon')
+      .getCharacteristic(Characteristic.TargetHeatingCoolingState)
+      .handleGetRequest(),
+    (err) => err === hap.HAPStatus.SERVICE_COMMUNICATION_FAILURE,
+  );
+});
+
+test('excluded modules are hidden, and removed ones are unregistered', async () => {
+  const { api, platform, fake } = await setup({ exclude: ['Salon'] });
+  assert.deepEqual(
+    api.registered.map((a) => a.displayName),
+    ['Chambre'],
+  );
   fake.state.devices.delete('did-chambre');
   await platform.discover();
   assert.deepEqual(api.registered, []);

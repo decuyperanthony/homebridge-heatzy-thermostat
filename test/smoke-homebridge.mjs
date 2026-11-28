@@ -15,14 +15,29 @@ writeFileSync(
   JSON.stringify({
     bridge: { name: 'Heatzy test', username: '0E:11:22:33:44:55', port: 51899, pin: '031-45-154' },
     platforms: [
-      { platform: 'HeatzyThermostat', username: 'test@example.com', password: 'secret', apiBaseUrl: fake.url, frostSwitch: true },
+      {
+        platform: 'HeatzyThermostat',
+        username: 'test@example.com',
+        password: 'secret',
+        apiBaseUrl: fake.url,
+        frostSwitch: true,
+      },
     ],
   }),
 );
 
 const hb = spawn(
   process.execPath,
-  [path.join(root, 'node_modules/homebridge/bin/homebridge.js'), '-U', storage, '-P', root, '--strict-plugin-resolution', '-Q', '-T'],
+  [
+    path.join(root, 'node_modules/homebridge/bin/homebridge.js'),
+    '-U',
+    storage,
+    '-P',
+    root,
+    '--strict-plugin-resolution',
+    '-Q',
+    '-T',
+  ],
   { stdio: ['ignore', 'pipe', 'pipe'] },
 );
 let output = '';
