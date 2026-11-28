@@ -6,7 +6,8 @@ import { accessoryUuidSeed, HeatzyPlugin } from '../src/plugin.js';
 import { FAKE_PASSWORD, FAKE_USERNAME, FakeHeatzyCloud } from './fake-heatzy-cloud.js';
 import { fakeHomebridge, required } from './fake-homebridge.js';
 import { HeatzyError } from '../src/heatzy/errors.js';
-import { err, ok } from '../src/result.js';
+import type { HeatzyDevice } from '../src/heatzy/client.js';
+import { err, ok, type Result } from '../src/result.js';
 import { fakeLog, salon, testConfig } from './helpers.js';
 
 const { Characteristic, HAPStatus, Service } = hap;
@@ -294,5 +295,67 @@ describe('discovery retries', () => {
 
     await vi.advanceTimersByTimeAsync(5 * 60_000);
     expect(homebridge.registered().map((accessory) => accessory.displayName)).toEqual(['Salon']);
+  });
+
+  it('logs an unexpected exception during a retry instead of crashing Homebridge', async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const homebridge = await fakeHomebridge();
+    const log = fakeLog();
+    const client = {
+      listDevices: vi
+        .fn()
+        .mockResolvedValueOnce(err(new HeatzyError({ kind: 'network', message: 'offline' })))
+        .mockRejectedValue(new TypeError('boom')),
+      getReading: vi.fn(),
+      send: vi.fn(),
+    };
+    const plugin = new HeatzyPlugin({ log, api: homebridge.api, config: testConfig(), client });
+    onTestFinished(() => {
+      plugin.stop();
+    });
+
+    await plugin.start([]);
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+
+    expect(log.error).toHaveBeenCalledWith(expect.stringContaining('TypeError: boom'));
+  });
+
+  it('leaves no timer behind when Homebridge stops during startup', async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const homebridge = await fakeHomebridge();
+    let answer = (): void => undefined;
+    const client = {
+      listDevices: vi.fn(
+        () =>
+          new Promise<Result<readonly HeatzyDevice[], HeatzyError>>((resolve) => {
+            answer = () => {
+              resolve(ok([salon]));
+            };
+          }),
+      ),
+      getReading: vi.fn(),
+      send: vi.fn(),
+    };
+    const plugin = new HeatzyPlugin({
+      log: fakeLog(),
+      api: homebridge.api,
+      config: testConfig(),
+      client,
+    });
+
+    const started = plugin.start([]);
+    plugin.stop();
+    answer();
+    await started;
+    await vi.advanceTimersByTimeAsync(7 * 3_600_000);
+
+    expect(client.listDevices).toHaveBeenCalledTimes(1);
+    expect(client.getReading).not.toHaveBeenCalled();
   });
 });
