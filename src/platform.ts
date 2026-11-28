@@ -1,4 +1,5 @@
 import type { DynamicPlatformPlugin, PlatformAccessory } from 'homebridge';
+import { markUnavailable } from './accessories/unavailable.js';
 import { type ConfigError, parseConfig } from './config.js';
 import type { Log, PlatformApi } from './homebridge.js';
 import { HeatzyPlugin } from './plugin.js';
@@ -18,7 +19,8 @@ const reportConfigError = (log: Log, error: ConfigError): void => {
 
 /**
  * The entry point Homebridge instantiates. It validates the config and hands over to
- * HeatzyPlugin; without a valid config it stays idle, as Homebridge verification requires.
+ * HeatzyPlugin. Without a valid config it stays idle, as Homebridge verification requires, and
+ * its cached accessories answer "No response".
  */
 export class HeatzyPlatform implements DynamicPlatformPlugin {
   readonly #restored = new Map<string, PlatformAccessory>();
@@ -27,6 +29,10 @@ export class HeatzyPlatform implements DynamicPlatformPlugin {
     const parsed = parseConfig(config);
     if (!parsed.ok) {
       reportConfigError(log, parsed.error);
+      // No network and no polling, but no stale values either.
+      api.on('didFinishLaunching', () => {
+        markUnavailable(api.hap, [...this.#restored.values()]);
+      });
       return;
     }
     const plugin = new HeatzyPlugin({ log, api, config: parsed.value });

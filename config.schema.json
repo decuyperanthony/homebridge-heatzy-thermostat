@@ -50,7 +50,7 @@
         "title": "Modules to hide",
         "description": "Module names or dids, as shown in the Heatzy app.",
         "type": "array",
-        "items": { "type": "string", "title": "Name or did" }
+        "items": { "type": "string", "title": "Name or did", "minLength": 1 }
       }
     }
   },

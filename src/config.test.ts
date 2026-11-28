@@ -21,8 +21,8 @@ describe('parseConfig', () => {
     });
   });
 
-  it('lower-cases the excluded names so the match ignores case', () => {
-    const result = parseConfig({ ...credentials, exclude: ['Salon', ' Bureau '] });
+  it('lower-cases the excluded names and ignores blank rows', () => {
+    const result = parseConfig({ ...credentials, exclude: ['Salon', ' Bureau ', '  '] });
 
     expect(result.ok && [...result.value.excluded]).toEqual(['salon', 'bureau']);
   });
