@@ -21,7 +21,7 @@ A [Homebridge](https://homebridge.io) plugin that puts your [Heatzy](https://hea
 
 - **Finds your modules by itself** from your Heatzy account. Modules added or removed in the Heatzy app follow within a few hours.
 - **Honest state.** If the Heatzy cloud cannot be reached for a few minutes, Apple Home shows "No response" instead of a stale or guessed mode. Commands that fail are reported the same way, and Homebridge never crashes.
-- **Gentle with the cloud.** One shared login, renewed before it expires. Polling every 60 s by default, backing off up to 10 minutes while the cloud is down.
+- **Gentle with the cloud.** One shared login, renewed before it expires. Polling every 60 s by default, backing off up to 10 minutes while the cloud is down. Quick taps in a row are sent one after the other, and the last one wins.
 - **Keeps your Home setup.** Accessory identifiers are stable, so rooms, names and scenes survive updates.
 - **Private.** Your credentials only go to Heatzy's official cloud (`euapi.gizwits.com`) and are never logged. No analytics.
 
