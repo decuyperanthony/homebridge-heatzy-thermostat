@@ -1,0 +1,15 @@
+name: Feature request
+description: An idea to make the plugin more useful.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What you want to do
+      description: The situation, and what you would like Apple Home to let you do.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How it could work

@@ -1,0 +1,32 @@
+name: Bug report
+description: Something does not work as described in the README.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: input
+    id: module
+    attributes:
+      label: Heatzy module
+      description: The model shown in the Heatzy app, for example Pilote_Soc.
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: Plugin, Homebridge and Node.js versions.
+      placeholder: plugin 1.0.0, Homebridge 2.5.0, Node.js 24.11.0
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Homebridge logs
+      description: The lines from [HeatzyThermostat]. Remove your e-mail address before posting.
+      render: text
