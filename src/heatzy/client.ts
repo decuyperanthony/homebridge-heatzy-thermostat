@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { describeError } from '../describe-error.js';
 import type { Command } from '../domain/homekit.js';
 import type { PilotMode } from '../domain/pilot-mode.js';
 import { err, ok, type Result } from '../result.js';
@@ -61,9 +62,6 @@ const parseJson = (text: string): unknown => {
     return null;
   }
 };
-
-const describe = (error: unknown): string =>
-  error instanceof Error ? `${error.name}: ${error.message}` : String(error);
 
 const firstNonEmpty = (...values: readonly (string | null | undefined)[]): string | undefined =>
   values.find((value) => value !== null && value !== undefined && value !== '') ?? undefined;
@@ -255,7 +253,7 @@ export class HeatzyClient {
       return err(
         new HeatzyError({
           kind: 'network',
-          message: `Heatzy cloud unreachable (${describe(error)})`,
+          message: `Heatzy cloud unreachable (${describeError(error)})`,
           cause: error,
         }),
       );
