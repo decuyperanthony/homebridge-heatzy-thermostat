@@ -37,3 +37,14 @@ Commits follow [Conventional Commits](https://www.conventionalcommits.org) (`fea
 ## Testing against the real cloud
 
 The tests never touch the real Heatzy cloud. If you find a module that behaves differently from `test/fake-heatzy-cloud.ts`, please open an issue with the module type (from the Heatzy app) and what you observed.
+
+## Releasing
+
+Maintainers only. From an up-to-date `main` with a green CI:
+
+```bash
+npm version minor -m "chore: release %s"   # or patch / major
+git push --follow-tags
+```
+
+The tag starts `.github/workflows/release.yml`: it runs every check again, publishes to npm through [trusted publishing](https://docs.npmjs.com/trusted-publishers) (no stored token, with provenance), and creates the GitHub release with notes generated from the merged pull requests.
