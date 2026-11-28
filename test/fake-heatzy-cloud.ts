@@ -56,6 +56,7 @@ export class FakeHeatzyCloud {
   delayMs = 0;
   tokenTtlSeconds = 3600;
   logins = 0;
+  loginAttempts = 0;
   readonly controls: ControlCall[] = [];
   readonly modules: Map<string, FakeModule>;
   readonly #tokens = new Set<string>();
@@ -121,6 +122,7 @@ export class FakeHeatzyCloud {
     const url = new URL(request.url ?? '/', 'http://fake');
 
     if (request.method === 'POST' && url.pathname === '/app/login') {
+      this.loginAttempts += 1;
       if (
         !isRecord(body) ||
         body['username'] !== FAKE_USERNAME ||

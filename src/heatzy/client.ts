@@ -19,6 +19,10 @@ const DEFAULT_TIMEOUT_MS = 10_000;
  */
 const DEFAULT_WRITE_TIMEOUT_MS = 4_000;
 const PAGE_SIZE = 100;
+/** 5,000 modules: far beyond any home, and a stop if the cloud ever ignores `skip`. */
+const MAX_PAGES = 50;
+/** After a wrong password, wait this long before trying again instead of at every poll. */
+const LOGIN_REJECTED_PAUSE_MS = 15 * 60_000;
 
 export type HeatzyDevice = {
   readonly did: string;
@@ -110,6 +114,7 @@ export class HeatzyClient {
   readonly #writeTimeoutMs: number;
   #session: Session | null = null;
   #pendingLogin: Promise<Result<Session, HeatzyError>> | null = null;
+  #rejectedLogin: { readonly error: HeatzyError; readonly until: number } | null = null;
 
   constructor(options: HeatzyClientOptions) {
     this.#username = options.username;
@@ -124,7 +129,7 @@ export class HeatzyClient {
   /** Every module bound to the account. */
   async listDevices(): Promise<Result<readonly HeatzyDevice[], HeatzyError>> {
     let devices: readonly HeatzyDevice[] = [];
-    for (let skip = 0; ; skip += PAGE_SIZE) {
+    for (let skip = 0; skip < MAX_PAGES * PAGE_SIZE; skip += PAGE_SIZE) {
       const page = await this.#request({
         method: 'GET',
         path: `/app/bindings?limit=${String(PAGE_SIZE)}&skip=${String(skip)}`,
@@ -145,6 +150,12 @@ export class HeatzyClient {
         return ok(devices);
       }
     }
+    return err(
+      new HeatzyError({
+        kind: 'invalid-response',
+        message: `Heatzy API kept sending modules after ${String(MAX_PAGES)} pages`,
+      }),
+    );
   }
 
   /** The latest state a module reported to the cloud. */
@@ -287,6 +298,9 @@ export class HeatzyClient {
     if (this.#session && this.#session.expiresAt - TOKEN_REFRESH_MARGIN_MS > this.#now()) {
       return ok(this.#session);
     }
+    if (this.#rejectedLogin && this.#rejectedLogin.until > this.#now()) {
+      return err(this.#rejectedLogin.error);
+    }
     // Several accessories may ask at once: they share a single login call.
     this.#pendingLogin ??= this.#logIn().finally(() => {
       this.#pendingLogin = null;
@@ -303,8 +317,13 @@ export class HeatzyClient {
       authenticated: false,
     });
     if (!result.ok) {
+      if (result.error.kind === 'auth') {
+        // Wrong credentials stay wrong: do not hammer the cloud with a login per module and poll.
+        this.#rejectedLogin = { error: result.error, until: this.#now() + LOGIN_REJECTED_PAUSE_MS };
+      }
       return result;
     }
+    this.#rejectedLogin = null;
     const { token, expire_at: expireAt } = result.value;
     this.#session = {
       token,
