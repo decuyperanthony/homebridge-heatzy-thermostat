@@ -16,11 +16,10 @@ test('lists devices, reads state and sends control', async () => {
     ['Chambre', 'Salon'],
   );
 
-  assert.deepEqual(await client.getState('did-chambre'), {
-    rawMode: 'eco',
-    programmeOn: false,
-    updatedAt: (await client.getState('did-chambre')).updatedAt,
-  });
+  // One read only: two reads could straddle a second and get different updatedAt values.
+  const { updatedAt, ...state } = await client.getState('did-chambre');
+  assert.deepEqual(state, { rawMode: 'eco', programmeOn: false });
+  assert.equal(typeof updatedAt, 'number');
 
   await client.control('did-chambre', { mode: 'cft' });
   assert.equal((await client.getState('did-chambre')).rawMode, 'cft');
