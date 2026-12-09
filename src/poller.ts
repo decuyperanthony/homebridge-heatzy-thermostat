@@ -1,5 +1,6 @@
 import { describeError } from './describe-error.js';
 import type { DeviceStore } from './device-store.js';
+import type { PilotMode } from './domain/pilot-mode.js';
 import type { HeatzyClient, HeatzyDevice } from './heatzy/client.js';
 import type { HeatzyError } from './heatzy/errors.js';
 import type { Log } from './homebridge.js';
@@ -29,6 +30,8 @@ export class Poller {
   readonly #onUpdate: (did: string) => void;
   readonly #failing = new Set<string>();
   readonly #warnedUnknownMode = new Set<string>();
+  /** did → last mode seen, to log changes only. */
+  readonly #lastMode = new Map<string, PilotMode>();
   #failedRounds = 0;
   #timer: NodeJS.Timeout | undefined;
   #stopped = false;
@@ -81,6 +84,8 @@ export class Poller {
       const { mode, rawMode, programmeOn } = reading.value;
       if (mode === null) {
         this.#warnUnknownMode(device, rawMode);
+      } else {
+        this.#reportMode(device, mode);
       }
       this.#store.recordReading(device.did, { mode, programmeOn });
       this.#onUpdate(device.did);
@@ -124,6 +129,20 @@ export class Poller {
     if (this.#failing.delete(device.did)) {
       this.#log.info(`"${device.name}" answers again.`);
     }
+  }
+
+  /** One info line per change (and one at startup), so the log tells when a radiator switched. */
+  #reportMode(device: HeatzyDevice, mode: PilotMode): void {
+    const previous = this.#lastMode.get(device.did);
+    if (previous === mode) {
+      return;
+    }
+    this.#lastMode.set(device.did, mode);
+    this.#log.info(
+      previous === undefined
+        ? `Mode of "${device.name}": ${mode}`
+        : `Mode of "${device.name}": ${previous} -> ${mode}`,
+    );
   }
 
   #warnUnknownMode(device: HeatzyDevice, rawMode: string | number | null): void {
