@@ -1,11 +1,14 @@
 import type { HAP, PlatformAccessory } from 'homebridge';
 import type { DeviceSnapshot } from '../device-store.js';
 import type { Command } from '../domain/homekit.js';
+import type { PilotMode } from '../domain/pilot-mode.js';
 
 /** What a plan of commands may depend on. */
 export type PlanningState = {
   /** True when unknown: stopping a programme that is not running is harmless. */
   readonly programmeOn: boolean;
+  /** The last mode read or sent, or null if the module never reported one. */
+  readonly mode: PilotMode | null;
 };
 
 /** What a HomeKit service of a module needs from the accessory that owns it. */

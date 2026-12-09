@@ -46,6 +46,12 @@
         "type": "boolean",
         "default": false
       },
+      "windowSwitch": {
+        "title": "Add a \"Chauffage coupé (fenêtre)\" switch for each radiator",
+        "description": "For an Apple Home automation on a window sensor: on turns the radiator off, off puts back the mode it had.",
+        "type": "boolean",
+        "default": false
+      },
       "exclude": {
         "title": "Modules to hide",
         "description": "Module names or dids, as shown in the Heatzy app.",
@@ -62,6 +68,7 @@
       "expandable": true,
       "items": [
         "frostSwitch",
+        "windowSwitch",
         "comfortTemperature",
         "pollInterval",
         { "key": "exclude", "type": "array", "items": ["exclude[]"] },

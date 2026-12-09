@@ -15,6 +15,7 @@ describe('parseConfig', () => {
         pollIntervalMs: 60_000,
         comfortTemperature: 19,
         frostSwitch: false,
+        windowSwitch: false,
         excluded: new Set(),
         apiBaseUrl: undefined,
       },

@@ -26,6 +26,7 @@ const configSchema = z
     /** The Confort temperature set on the radiators' own dial. Display only. */
     comfortTemperature: z.number().min(10).max(28).default(19),
     frostSwitch: z.boolean().default(false),
+    windowSwitch: z.boolean().default(false),
     /** Module names or dids to hide, case-insensitive. */
     exclude: z.array(z.string()).default([]),
     /** Not in the settings UI: lets the tests point the plugin at a fake Heatzy cloud. */
@@ -40,6 +41,7 @@ const configSchema = z
     pollIntervalMs: config.pollInterval * 1000,
     comfortTemperature: config.comfortTemperature,
     frostSwitch: config.frostSwitch,
+    windowSwitch: config.windowSwitch,
     excluded: lowerCaseSet(config.exclude),
     apiBaseUrl: config.apiBaseUrl,
   }));
