@@ -62,7 +62,17 @@ The settings screen in the Homebridge UI writes this for you. By hand, add a pla
 | `pollInterval`         | `60`       | Seconds between two reads of each module, 30 to 3600. Changes made on the radiator or in the Heatzy app show up within this delay. |
 | `comfortTemperature`   | `19`       | The Confort temperature set on your radiators' dial. Display only (see below).                                                     |
 | `frostSwitch`          | `false`    | Adds a "Hors-gel" switch per radiator.                                                                                             |
+| `windowSwitch`         | `false`    | Adds a "Fenêtre ouverte" switch per radiator (see below).                                                                          |
 | `exclude`              | `[]`       | Module names or dids to hide, case-insensitive.                                                                                    |
+
+### Window switch
+
+With `windowSwitch`, each radiator gets a "Fenêtre ouverte" switch (for example "Salon Fenêtre ouverte"). In the Home app, create two automations on your window sensor: **opens** turns the switch on, **closes** turns it off.
+
+- On remembers the current mode (Confort, Eco, Hors-gel, Off, or Auto when the Heatzy programme runs), then turns the radiator off.
+- Off puts that mode back. The memory is saved with the accessory, so it survives a Homebridge restart.
+- On twice keeps the first memory. Off without a memory does nothing.
+- There is no delay: a window opened for 10 seconds turns the radiator off for 10 seconds.
 
 ### About temperatures
 
