@@ -40,6 +40,24 @@ describe('nextPollDelay', () => {
   });
 });
 
+describe('Poller mode log', () => {
+  it('logs the first mode, then only changes', async () => {
+    let mode: DeviceReading = eco;
+    const { log, poller } = setup(() => Promise.resolve(ok(mode)));
+
+    await poller.pollOnce();
+    await poller.pollOnce();
+    mode = { mode: 'comfort', rawMode: 'cft', programmeOn: false };
+    await poller.pollOnce();
+
+    const lines = vi.mocked(log.info).mock.calls.map(([line]) => line);
+    expect(lines.filter((line) => line.includes('"Salon"'))).toEqual([
+      'Mode of "Salon": eco',
+      'Mode of "Salon": eco -> comfort',
+    ]);
+  });
+});
+
 describe('Poller.pollOnce', () => {
   it('records each reading and tells the accessory', async () => {
     const { store, onUpdate, poller } = setup(() => Promise.resolve(ok(eco)));
