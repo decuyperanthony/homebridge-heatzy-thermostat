@@ -17,12 +17,15 @@ const setup = async ({
   config = {},
   restoredFromCache = [],
   cachedFrostSwitch = false,
+  cachedContext = {},
   cloudDown = false,
 }: {
   config?: Record<string, unknown>;
   /** dids of accessories Homebridge restores from its cache, as a previous run saved them. */
   restoredFromCache?: readonly string[];
   cachedFrostSwitch?: boolean;
+  /** Extra context saved in the cached accessories, as a previous run left it. */
+  cachedContext?: Record<string, unknown>;
   cloudDown?: boolean;
 } = {}) => {
   const cloud = await FakeHeatzyCloud.start();
@@ -51,6 +54,7 @@ const setup = async ({
       hap.uuid.generate(accessoryUuidSeed(did)),
     );
     cached.context['device'] = { did, name: did, productName: 'Pilote_SoC' };
+    Object.assign(cached.context, cachedContext);
     if (cachedFrostSwitch) {
       cached.addService(Service.Switch, `${did} Hors-gel`, 'frost');
     }
@@ -221,6 +225,108 @@ describe('commands from Apple Home', () => {
 
     await on.handleSetRequest(false);
     expect(cloud.module('did-salon').mode).toBe('eco');
+  });
+
+  it('has no window switch unless asked', async () => {
+    const { accessory } = await setup();
+    expect(accessory('Salon').getServiceById(Service.Switch, 'window')).toBeUndefined();
+  });
+
+  it('offers a "Fenêtre ouverte" switch per radiator that remembers the mode', async () => {
+    const { cloud, accessory } = await setup({ config: { windowSwitch: true } });
+    const salon = required(accessory('Salon').getServiceById(Service.Switch, 'window'), 'switch');
+    const chambre = required(
+      accessory('Chambre').getServiceById(Service.Switch, 'window'),
+      'switch',
+    );
+    expect(salon.displayName).toBe('Salon Fenêtre ouverte');
+    expect(chambre.displayName).toBe('Chambre Fenêtre ouverte');
+    const on = salon.getCharacteristic(Characteristic.On);
+
+    await on.handleSetRequest(true);
+    expect(cloud.module('did-salon').mode).toBe('stop');
+    expect(await on.handleGetRequest()).toBe(true);
+    expect(cloud.module('did-chambre').mode).toBe('eco');
+
+    await on.handleSetRequest(false);
+    expect(cloud.module('did-salon').mode).toBe('cft');
+    expect(await on.handleGetRequest()).toBe(false);
+  });
+
+  it('keeps the first memory when the window opens twice', async () => {
+    const { cloud, accessory } = await setup({ config: { windowSwitch: true } });
+    const on = required(
+      accessory('Salon').getServiceById(Service.Switch, 'window'),
+      'switch',
+    ).getCharacteristic(Characteristic.On);
+
+    await on.handleSetRequest(true);
+    await on.handleSetRequest(true);
+    await on.handleSetRequest(false);
+
+    expect(cloud.module('did-salon').mode).toBe('cft');
+  });
+
+  it('does nothing when closed without a memory', async () => {
+    const { cloud, accessory } = await setup({ config: { windowSwitch: true } });
+    const on = required(
+      accessory('Salon').getServiceById(Service.Switch, 'window'),
+      'switch',
+    ).getCharacteristic(Characteristic.On);
+
+    await on.handleSetRequest(false);
+
+    expect(cloud.controls).toEqual([]);
+  });
+
+  it('restarts the programme that was running', async () => {
+    const { cloud, accessory, thermostat } = await setup({ config: { windowSwitch: true } });
+    await thermostat('Salon')
+      .getCharacteristic(Characteristic.TargetHeatingCoolingState)
+      .handleSetRequest(AUTO);
+    const on = required(
+      accessory('Salon').getServiceById(Service.Switch, 'window'),
+      'switch',
+    ).getCharacteristic(Characteristic.On);
+
+    await on.handleSetRequest(true);
+    expect(cloud.module('did-salon')).toMatchObject({ mode: 'stop', timer_switch: 0 });
+
+    await on.handleSetRequest(false);
+    expect(cloud.module('did-salon')).toMatchObject({ mode: 'cft', timer_switch: 1 });
+  });
+
+  it('remembers across a restart of Homebridge', async () => {
+    const { cloud, accessory } = await setup({
+      config: { windowSwitch: true },
+      restoredFromCache: ['did-salon'],
+      cachedContext: { beforeWindow: { mode: 'comfort', programmeOn: false } },
+    });
+    const on = required(
+      accessory('did-salon').getServiceById(Service.Switch, 'window'),
+      'switch',
+    ).getCharacteristic(Characteristic.On);
+
+    expect(await on.handleGetRequest()).toBe(true);
+    await on.handleSetRequest(false);
+
+    expect(cloud.module('did-salon').mode).toBe('cft');
+  });
+
+  it('answers "No response" and forgets nothing when the cloud fails', async () => {
+    const { cloud, accessory } = await setup({ config: { windowSwitch: true } });
+    const on = required(
+      accessory('Salon').getServiceById(Service.Switch, 'window'),
+      'switch',
+    ).getCharacteristic(Characteristic.On);
+    cloud.down = true;
+
+    await expect(on.handleSetRequest(true)).rejects.toBeDefined();
+    expect(await on.handleGetRequest()).toBe(false);
+
+    cloud.down = false;
+    await on.handleSetRequest(true);
+    expect(cloud.module('did-salon').mode).toBe('stop');
   });
 
   it('ignores a temperature change: the radiator dial sets Confort', async () => {

@@ -199,6 +199,7 @@ export class HeatzyPlugin {
       log: this.#log,
       comfortTemperature: this.#config.comfortTemperature,
       frostSwitch: this.#config.frostSwitch,
+      windowSwitch: this.#config.windowSwitch,
     });
     if (!cached) {
       // Registered after its services exist, so Apple Home sees a complete accessory.
