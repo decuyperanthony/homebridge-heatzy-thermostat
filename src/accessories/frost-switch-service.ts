@@ -37,8 +37,11 @@ export class FrostSwitchService {
       }
       return null;
     }
-    const service =
-      existing ?? accessory.addService(hap.Service.Switch, `${name} Hors-gel`, FROST_SUBTYPE);
+    const label = `${name} Hors-gel`;
+    const service = existing ?? accessory.addService(hap.Service.Switch, label, FROST_SUBTYPE);
+    // Without a configured name, Apple Home shows the accessory name for every service.
+    service.addOptionalCharacteristic(hap.Characteristic.ConfiguredName);
+    service.setCharacteristic(hap.Characteristic.ConfiguredName, label);
     return new FrostSwitchService(context, service);
   }
 

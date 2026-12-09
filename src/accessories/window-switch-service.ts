@@ -83,9 +83,11 @@ export class WindowSwitchService {
       accessory.context[BEFORE_WINDOW_KEY] = undefined;
       return null;
     }
-    const service =
-      existing ??
-      accessory.addService(hap.Service.Switch, `${name} Fenêtre ouverte`, WINDOW_SUBTYPE);
+    const label = `${name} Fenêtre ouverte`;
+    const service = existing ?? accessory.addService(hap.Service.Switch, label, WINDOW_SUBTYPE);
+    // Without a configured name, Apple Home shows the accessory name for every service.
+    service.addOptionalCharacteristic(hap.Characteristic.ConfiguredName);
+    service.setCharacteristic(hap.Characteristic.ConfiguredName, label);
     return new WindowSwitchService(context, service);
   }
 
