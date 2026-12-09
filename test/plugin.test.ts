@@ -232,15 +232,15 @@ describe('commands from Apple Home', () => {
     expect(accessory('Salon').getServiceById(Service.Switch, 'window')).toBeUndefined();
   });
 
-  it('offers a "Fenêtre ouverte" switch per radiator that remembers the mode', async () => {
+  it('offers a "Chauffage coupé (fenêtre)" switch per radiator that remembers the mode', async () => {
     const { cloud, accessory } = await setup({ config: { windowSwitch: true } });
     const salon = required(accessory('Salon').getServiceById(Service.Switch, 'window'), 'switch');
     const chambre = required(
       accessory('Chambre').getServiceById(Service.Switch, 'window'),
       'switch',
     );
-    expect(salon.displayName).toBe('Salon Fenêtre ouverte');
-    expect(chambre.displayName).toBe('Chambre Fenêtre ouverte');
+    expect(salon.displayName).toBe('Salon Chauffage coupé (fenêtre)');
+    expect(chambre.displayName).toBe('Chambre Chauffage coupé (fenêtre)');
     const on = salon.getCharacteristic(Characteristic.On);
 
     await on.handleSetRequest(true);

@@ -23,7 +23,7 @@ const modeSchema: z.ZodType<PilotMode> = z.enum([
 const beforeWindowSchema = z.object({ mode: modeSchema.nullable(), programmeOn: z.boolean() });
 
 /**
- * Optional "Fenêtre ouverte" switch, for an automation on a window sensor. On remembers the mode,
+ * Optional "Chauffage coupé (fenêtre)" switch, for an automation on a window sensor. On remembers the mode,
  * then turns the radiator off; off puts the remembered mode back. The memory survives a restart.
  */
 export class WindowSwitchService {
@@ -83,7 +83,7 @@ export class WindowSwitchService {
       accessory.context[BEFORE_WINDOW_KEY] = undefined;
       return null;
     }
-    const label = `${name} Fenêtre ouverte`;
+    const label = `${name} Chauffage coupé (fenêtre)`;
     const service = existing ?? accessory.addService(hap.Service.Switch, label, WINDOW_SUBTYPE);
     // Without a configured name, Apple Home shows the accessory name for every service.
     service.addOptionalCharacteristic(hap.Characteristic.ConfiguredName);
