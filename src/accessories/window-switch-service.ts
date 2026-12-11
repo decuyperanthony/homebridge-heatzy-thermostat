@@ -24,7 +24,8 @@ const beforeWindowSchema = z.object({ mode: modeSchema.nullable(), programmeOn: 
 
 /**
  * Optional "Chauffage coupé (fenêtre)" switch, for an automation on a window sensor. On remembers the mode,
- * then turns the radiator off; off puts the remembered mode back. The memory survives a restart.
+ * then turns the radiator off; off puts the remembered mode back. The memory survives a restart,
+ * and is dropped when someone picks a mode themselves.
  */
 export class WindowSwitchService {
   readonly #context: ServiceContext;
@@ -89,6 +90,14 @@ export class WindowSwitchService {
     service.addOptionalCharacteristic(hap.Characteristic.ConfiguredName);
     service.setCharacteristic(hap.Characteristic.ConfiguredName, label);
     return new WindowSwitchService(context, service);
+  }
+
+  /** Drops the remembered mode and shows the switch off, without touching the radiator. */
+  forget(): void {
+    if (this.#stored() !== null) {
+      this.#save(null);
+      this.refresh();
+    }
   }
 
   refresh(): void {

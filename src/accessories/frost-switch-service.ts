@@ -12,7 +12,7 @@ export class FrostSwitchService {
   readonly #service: Service;
 
   private constructor(context: ServiceContext, service: Service) {
-    const { hap, read, execute } = context;
+    const { hap, read, execute, forgetWindow } = context;
     this.#context = context;
     this.#service = service;
     this.#service
@@ -21,6 +21,7 @@ export class FrostSwitchService {
       .onSet(async (value) => {
         const on = value === true || value === 1;
         await execute(({ programmeOn }) => planFrostChange({ on, programmeOn }));
+        forgetWindow();
       });
   }
 

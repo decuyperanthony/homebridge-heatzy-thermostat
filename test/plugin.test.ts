@@ -313,6 +313,44 @@ describe('commands from Apple Home', () => {
     expect(cloud.module('did-salon').mode).toBe('cft');
   });
 
+  it('lets a mode chosen by hand win, and cuts again at the next opening', async () => {
+    const { cloud, accessory, thermostat } = await setup({ config: { windowSwitch: true } });
+    const on = required(
+      accessory('Salon').getServiceById(Service.Switch, 'window'),
+      'switch',
+    ).getCharacteristic(Characteristic.On);
+    await on.handleSetRequest(true);
+
+    await thermostat('Salon')
+      .getCharacteristic(Characteristic.TargetHeatingCoolingState)
+      .handleSetRequest(COOL);
+    expect(await on.handleGetRequest()).toBe(false);
+
+    // Closing the window now leaves the chosen mode alone.
+    await on.handleSetRequest(false);
+    expect(cloud.module('did-salon').mode).toBe('eco');
+
+    await on.handleSetRequest(true);
+    expect(cloud.module('did-salon').mode).toBe('stop');
+  });
+
+  it('also forgets the window when the frost switch is used', async () => {
+    const { cloud, accessory } = await setup({
+      config: { windowSwitch: true, frostSwitch: true },
+    });
+    const switchOf = (subtype: string) =>
+      required(
+        accessory('Salon').getServiceById(Service.Switch, subtype),
+        'switch',
+      ).getCharacteristic(Characteristic.On);
+    await switchOf('window').handleSetRequest(true);
+
+    await switchOf('frost').handleSetRequest(true);
+
+    expect(await switchOf('window').handleGetRequest()).toBe(false);
+    expect(cloud.module('did-salon').mode).toBe('fro');
+  });
+
   it('answers "No response" and forgets nothing when the cloud fails', async () => {
     const { cloud, accessory } = await setup({ config: { windowSwitch: true } });
     const on = required(
