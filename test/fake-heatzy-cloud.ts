@@ -52,8 +52,6 @@ export const defaultModules = (): FakeModule[] => [
 export class FakeHeatzyCloud {
   /** Answers 503 to everything, like a cloud outage. */
   down = false;
-  /** Answers 200 to this many writes without applying them, like a module that drops one. */
-  droppedWrites = 0;
   /** Waits this long before answering, to test timeouts. */
   delayMs = 0;
   tokenTtlSeconds = 3600;
@@ -186,11 +184,6 @@ export class FakeHeatzyCloud {
       this.controls.push({ did: module.did, attrs });
       // Like a real Pilote_Soc (checked on 24/11/2026): a write mixing `mode` with another
       // attribute, or with an unknown mode, is answered 200 and ignored.
-      if (this.droppedWrites > 0) {
-        this.droppedWrites -= 1;
-        send(200, {});
-        return;
-      }
       const keys = Object.keys(attrs);
       if (keys.includes('mode') && (keys.length > 1 || !WIRE_MODES.has(attrs['mode']))) {
         send(200, {});
