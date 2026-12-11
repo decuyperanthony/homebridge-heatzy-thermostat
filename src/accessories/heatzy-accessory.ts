@@ -70,6 +70,9 @@ export class HeatzyAccessory {
         return snapshot;
       },
       refreshSoon,
+      forgetWindow: () => {
+        this.#windowSwitch?.forget();
+      },
       execute: (plan) => {
         const run = this.#queue.then(async () => {
           // Planned here, not when the tap arrived: a previous plan may have changed the state.

@@ -23,6 +23,11 @@ export type ServiceContext = {
    * the previous one, so the last tap always wins. Throws "No response" if the cloud refuses.
    */
   readonly execute: (plan: (state: PlanningState) => readonly Command[]) => Promise<void>;
+  /**
+   * Someone chose a mode themselves: it wins over what the window switch remembered, so the
+   * switch turns off and the next window opening cuts the heating again.
+   */
+  readonly forgetWindow: () => void;
   /** Pushes the stored state back to Apple Home a moment later. */
   readonly refreshSoon: (delayMs?: number) => void;
 };

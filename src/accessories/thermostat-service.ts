@@ -24,7 +24,7 @@ export class ThermostatService {
   readonly #comfortTemperature: number;
 
   constructor(context: ServiceContext, { comfortTemperature }: { comfortTemperature: number }) {
-    const { hap, accessory, name, read, execute, refreshSoon } = context;
+    const { hap, accessory, name, read, execute, forgetWindow, refreshSoon } = context;
     const { Characteristic, Service } = hap;
     this.#context = context;
     this.#comfortTemperature = comfortTemperature;
@@ -44,6 +44,7 @@ export class ThermostatService {
           throw invalidValue(hap);
         }
         await execute(({ programmeOn }) => planTargetChange({ target: value, programmeOn }));
+        forgetWindow();
       });
 
     this.#service
