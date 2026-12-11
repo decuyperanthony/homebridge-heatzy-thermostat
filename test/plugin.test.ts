@@ -19,6 +19,7 @@ const setup = async ({
   cachedFrostSwitch = false,
   cachedContext = {},
   cloudDown = false,
+  checkDelayMs,
 }: {
   config?: Record<string, unknown>;
   /** dids of accessories Homebridge restores from its cache, as a previous run saved them. */
@@ -27,6 +28,7 @@ const setup = async ({
   /** Extra context saved in the cached accessories, as a previous run left it. */
   cachedContext?: Record<string, unknown>;
   cloudDown?: boolean;
+  checkDelayMs?: number;
 } = {}) => {
   const cloud = await FakeHeatzyCloud.start();
   cloud.down = cloudDown;
@@ -42,6 +44,7 @@ const setup = async ({
     log,
     api: homebridge.api,
     config: required(parsed.ok ? parsed.value : null, 'valid config'),
+    ...(checkDelayMs === undefined ? {} : { checkDelayMs }),
   });
   onTestFinished(async () => {
     plugin.stop();
@@ -501,5 +504,57 @@ describe('discovery retries', () => {
 
     expect(client.listDevices).toHaveBeenCalledTimes(1);
     expect(client.getReading).not.toHaveBeenCalled();
+  });
+});
+
+describe('a command the module drops', () => {
+  const CHECK_MS = 30;
+  /** Long enough for the first check and both resends. */
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 10 * CHECK_MS));
+  const setChambre = async (value: number, { droppedWrites }: { droppedWrites: number }) => {
+    const context = await setup({ checkDelayMs: CHECK_MS });
+    context.cloud.droppedWrites = droppedWrites;
+    const target = context
+      .thermostat('Chambre')
+      .getCharacteristic(Characteristic.TargetHeatingCoolingState);
+    await target.handleSetRequest(value);
+    return { ...context, target };
+  };
+
+  it('is sent again until the module obeys', async () => {
+    const { cloud } = await setChambre(HEAT, { droppedWrites: 1 });
+    expect(cloud.module('did-chambre').mode).toBe('eco');
+
+    await settle();
+
+    expect(cloud.module('did-chambre').mode).toBe('cft');
+    expect(cloud.controls).toHaveLength(2);
+  });
+
+  it('is not sent again when the module obeyed', async () => {
+    const { cloud } = await setChambre(HEAT, { droppedWrites: 0 });
+
+    await settle();
+
+    expect(cloud.controls).toHaveLength(1);
+  });
+
+  it('is given up after two more tries', async () => {
+    const { cloud, log } = await setChambre(HEAT, { droppedWrites: 99 });
+
+    await settle();
+
+    expect(cloud.controls).toHaveLength(3);
+    expect(log.warn).toHaveBeenCalledWith('"Chambre": could not confirm mode comfort, giving up.');
+  });
+
+  it('never undoes a newer command', async () => {
+    const { cloud, target } = await setChambre(HEAT, { droppedWrites: 1 });
+    await target.handleSetRequest(OFF);
+
+    await settle();
+
+    expect(cloud.module('did-chambre').mode).toBe('stop');
+    expect(cloud.controls).toHaveLength(2);
   });
 });

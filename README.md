@@ -72,6 +72,7 @@ With `windowSwitch`, each radiator gets a "Chauffage coupé (fenêtre)" switch (
 - On remembers the current mode (Confort, Eco, Hors-gel, Off, or Auto when the Heatzy programme runs), then turns the radiator off.
 - Off puts that mode back. The memory is saved with the accessory, so it survives a Homebridge restart.
 - On twice keeps the first memory. Off without a memory does nothing.
+- Heatzy sometimes accepts a command that the module then drops. The plugin reads the module back 20 seconds later and sends it again, twice at most.
 - Choosing a mode yourself (Home app, Siri, scene, Hors-gel switch) wins: the window switch turns off and forgets, so the next opening turns the radiator off again.
 - There is no delay: a window opened for 10 seconds turns the radiator off for 10 seconds.
 

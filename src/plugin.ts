@@ -45,6 +45,7 @@ export class HeatzyPlugin {
   readonly #client: Client;
   readonly #store: DeviceStore;
   readonly #poller: Poller;
+  readonly #checkDelayMs: number | undefined;
   /** UUID → accessory, restored from the Homebridge cache or created here. */
   readonly #accessories = new Map<string, PlatformAccessory>();
   /** did → handler of a module currently on the account. */
@@ -58,12 +59,16 @@ export class HeatzyPlugin {
     api,
     config,
     client,
+    checkDelayMs,
   }: {
     readonly log: Log;
     readonly api: PluginApi;
     readonly config: PluginConfig;
     readonly client?: Client;
+    /** Shortened by the tests. */
+    readonly checkDelayMs?: number;
   }) {
+    this.#checkDelayMs = checkDelayMs;
     this.#log = log;
     this.#api = api;
     this.#config = config;
@@ -200,6 +205,7 @@ export class HeatzyPlugin {
       comfortTemperature: this.#config.comfortTemperature,
       frostSwitch: this.#config.frostSwitch,
       windowSwitch: this.#config.windowSwitch,
+      checkDelayMs: this.#checkDelayMs,
     });
     if (!cached) {
       // Registered after its services exist, so Apple Home sees a complete accessory.
