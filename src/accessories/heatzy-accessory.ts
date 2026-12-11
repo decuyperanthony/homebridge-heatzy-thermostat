@@ -1,4 +1,5 @@
 import type { HAP, PlatformAccessory } from 'homebridge';
+import { CHECK_DELAY_MS, CommandCheck } from '../command-check.js';
 import { describeCommand, runCommands } from '../commands.js';
 import type { DeviceSnapshot, DeviceStore } from '../device-store.js';
 import type { HeatzyClient, HeatzyDevice } from '../heatzy/client.js';
@@ -16,7 +17,7 @@ export class HeatzyAccessory {
   readonly #thermostat: ThermostatService;
   readonly #frostSwitch: FrostSwitchService | null;
   readonly #windowSwitch: WindowSwitchService | null;
-  /** The end of the current chain of plans for this module. */
+  /** The end of the current chain of tasks for this module. */
   #queue: Promise<void> = Promise.resolve();
 
   constructor({
@@ -29,16 +30,18 @@ export class HeatzyAccessory {
     comfortTemperature,
     frostSwitch,
     windowSwitch,
+    checkDelayMs = CHECK_DELAY_MS,
   }: {
     readonly hap: HAP;
     readonly accessory: PlatformAccessory;
     readonly device: HeatzyDevice;
-    readonly client: Pick<HeatzyClient, 'send'>;
+    readonly client: Pick<HeatzyClient, 'send' | 'getReading'>;
     readonly store: DeviceStore;
     readonly log: Log;
     readonly comfortTemperature: number;
     readonly frostSwitch: boolean;
     readonly windowSwitch: boolean;
+    readonly checkDelayMs?: number | undefined;
   }) {
     const { Characteristic, Service } = hap;
     this.#did = device.did;
@@ -58,6 +61,15 @@ export class HeatzyAccessory {
       }, delayMs).unref();
     };
 
+    const check = new CommandCheck({
+      client,
+      store,
+      device,
+      log,
+      delayMs: checkDelayMs,
+      enqueue: (task) => this.#enqueue(task),
+    });
+
     const context: ServiceContext = {
       hap,
       accessory,
@@ -73,8 +85,8 @@ export class HeatzyAccessory {
       forgetWindow: () => {
         this.#windowSwitch?.forget();
       },
-      execute: (plan) => {
-        const run = this.#queue.then(async () => {
+      execute: (plan) =>
+        this.#enqueue(async () => {
           // Planned here, not when the tap arrived: a previous plan may have changed the state.
           const known = store.lastKnown(device.did);
           const commands = plan({
@@ -84,6 +96,7 @@ export class HeatzyAccessory {
           if (commands.length === 0) {
             return; // Nothing to send: leave the module to the poller.
           }
+          check.cancel();
           const label = commands.map(describeCommand).join(', then ');
           const result = await runCommands({ client, store, did: device.did, commands });
           refreshSoon();
@@ -92,15 +105,20 @@ export class HeatzyAccessory {
             throw noResponse(hap);
           }
           log.info(`"${device.name}": ${label}`);
-        });
-        this.#queue = run.catch(() => undefined); // a failed plan must not block the next ones
-        return run;
-      },
+          check.watch(commands);
+        }),
     };
 
     this.#thermostat = new ThermostatService(context, { comfortTemperature });
     this.#frostSwitch = FrostSwitchService.sync(context, { enabled: frostSwitch });
     this.#windowSwitch = WindowSwitchService.sync(context, { enabled: windowSwitch });
+  }
+
+  /** Runs tasks one at a time. A failed one must not block the next ones. */
+  #enqueue(task: () => Promise<void>): Promise<void> {
+    const run = this.#queue.then(task);
+    this.#queue = run.catch(() => undefined);
+    return run;
   }
 
   /** Pushes the stored state to Apple Home, unless it is too old to trust. */
