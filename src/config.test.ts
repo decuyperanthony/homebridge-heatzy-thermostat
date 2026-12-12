@@ -17,6 +17,8 @@ describe('parseConfig', () => {
         frostSwitch: false,
         windowSwitch: false,
         excluded: new Set(),
+        roomSensors: [],
+        matterServerUrl: 'ws://127.0.0.1:5580/ws',
         apiBaseUrl: undefined,
       },
     });
@@ -71,5 +73,36 @@ describe('parseConfig', () => {
     const result = parseConfig({ username: 'me@example.com', password: 12345678 });
 
     expect(JSON.stringify(result)).not.toContain('12345678');
+  });
+
+  it('reads a room sensor per module, with endpoint 1 by default', () => {
+    const result = parseConfig({
+      ...credentials,
+      roomSensors: [
+        { module: ' Salon ', nodeId: 9 },
+        { module: 'Chambre', nodeId: 8, endpoint: 2 },
+      ],
+    });
+
+    expect(result.ok && result.value.roomSensors).toEqual([
+      { module: 'salon', nodeId: 9, endpoint: 1 },
+      { module: 'chambre', nodeId: 8, endpoint: 2 },
+    ]);
+  });
+
+  it('refuses a room sensor without a node', () => {
+    const result = parseConfig({ ...credentials, roomSensors: [{ module: 'Salon' }] });
+
+    expect(result.ok).toBe(false);
+  });
+
+  it('only talks to a matter-server on this machine', () => {
+    expect(parseConfig({ ...credentials, matterServerUrl: 'ws://localhost:5580/ws' }).ok).toBe(
+      true,
+    );
+    expect(parseConfig({ ...credentials, matterServerUrl: 'ws://192.168.1.50:5580/ws' })).toEqual({
+      ok: false,
+      error: { kind: 'invalid', issues: ['matterServerUrl: must be ws:// on localhost'] },
+    });
   });
 });

@@ -22,12 +22,20 @@ export class ThermostatService {
   readonly #context: ServiceContext;
   readonly #service: Service;
   readonly #comfortTemperature: number;
+  readonly #roomTemperature: () => number | null;
 
-  constructor(context: ServiceContext, { comfortTemperature }: { comfortTemperature: number }) {
+  constructor(
+    context: ServiceContext,
+    {
+      comfortTemperature,
+      roomTemperature,
+    }: { comfortTemperature: number; roomTemperature: () => number | null },
+  ) {
     const { hap, accessory, name, read, execute, forgetWindow, refreshSoon } = context;
     const { Characteristic, Service } = hap;
     this.#context = context;
     this.#comfortTemperature = comfortTemperature;
+    this.#roomTemperature = roomTemperature;
     this.#service =
       accessory.getService(Service.Thermostat) ?? accessory.addService(Service.Thermostat, name);
 
@@ -49,7 +57,7 @@ export class ThermostatService {
 
     this.#service
       .getCharacteristic(Characteristic.CurrentTemperature)
-      .setProps({ minValue: 0, maxValue: 40, minStep: 0.5 })
+      .setProps({ minValue: 0, maxValue: 40, minStep: 0.1 })
       .onGet(() => this.#temperature(read()));
 
     this.#service
@@ -79,11 +87,19 @@ export class ThermostatService {
       .updateCharacteristic(Characteristic.TargetTemperature, this.#targetTemperature(snapshot));
   }
 
+  /** The room's own temperature when a sensor gives it, else what the mode stands for. */
   #temperature({ mode }: DeviceSnapshot): number {
-    return nominalTemperature({ mode, comfortTemperature: this.#comfortTemperature });
+    return (
+      this.#roomTemperature() ??
+      nominalTemperature({ mode, comfortTemperature: this.#comfortTemperature })
+    );
   }
 
-  #targetTemperature(snapshot: DeviceSnapshot): number {
-    return Math.max(MIN_TARGET_TEMPERATURE, this.#temperature(snapshot));
+  /** The target stays the temperature of the mode: the room's temperature says nothing about it. */
+  #targetTemperature({ mode }: DeviceSnapshot): number {
+    return Math.max(
+      MIN_TARGET_TEMPERATURE,
+      nominalTemperature({ mode, comfortTemperature: this.#comfortTemperature }),
+    );
   }
 }
