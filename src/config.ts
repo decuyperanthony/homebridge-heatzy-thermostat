@@ -17,6 +17,14 @@ const isSafeBaseUrl = (value: string): boolean => {
 const lowerCaseSet = (entries: readonly string[]): ReadonlySet<string> =>
   new Set(entries.map((entry) => entry.trim().toLowerCase()).filter((entry) => entry !== ''));
 
+const LOOPBACK_WS_HOSTS: ReadonlySet<string> = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+/** The matter-server is on the same machine as Homebridge: never reach for another one over the network. */
+const isLocalWebSocketUrl = (value: string): boolean => {
+  const url = new URL(value);
+  return url.protocol === 'ws:' && LOOPBACK_WS_HOSTS.has(url.hostname);
+};
+
 const configSchema = z
   .object({
     username: z.string(required).trim().min(1, required),
@@ -29,6 +37,20 @@ const configSchema = z
     windowSwitch: z.boolean().default(false),
     /** Module names or dids to hide, case-insensitive. */
     exclude: z.array(z.string()).default([]),
+    /** Optional: a Matter temperature sensor per module, shown instead of the temperature of its mode. */
+    roomSensors: z
+      .array(
+        z.object({
+          module: z.string(required).trim().min(1, required),
+          nodeId: z.number().int().min(1),
+          endpoint: z.number().int().min(0).default(1),
+        }),
+      )
+      .default([]),
+    matterServerUrl: z
+      .url()
+      .refine(isLocalWebSocketUrl, 'must be ws:// on localhost')
+      .default('ws://127.0.0.1:5580/ws'),
     /** Not in the settings UI: lets the tests point the plugin at a fake Heatzy cloud. */
     apiBaseUrl: z
       .url()
@@ -43,6 +65,12 @@ const configSchema = z
     frostSwitch: config.frostSwitch,
     windowSwitch: config.windowSwitch,
     excluded: lowerCaseSet(config.exclude),
+    roomSensors: config.roomSensors.map((sensor) => ({
+      module: sensor.module.toLowerCase(),
+      nodeId: sensor.nodeId,
+      endpoint: sensor.endpoint,
+    })),
+    matterServerUrl: config.matterServerUrl,
     apiBaseUrl: config.apiBaseUrl,
   }));
 
