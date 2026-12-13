@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeLog, manualClock } from '../test/helpers.js';
 import {
   celsiusFromMatter,
+  matterServerReader,
   RoomTemperaturePoller,
   RoomTemperatures,
   temperaturePath,
@@ -156,5 +157,111 @@ describe('RoomTemperaturePoller', () => {
       expect(read.mock.calls.length).toBeGreaterThan(1);
       poller.stop();
     });
+  });
+});
+
+type Script = (socket: FakeSocket) => void;
+
+/** A matter-server that does what the test says, in place of the real WebSocket. */
+class FakeSocket extends EventTarget {
+  static script: Script = () => undefined;
+  static throwOnCreate = false;
+  readonly sent: unknown[] = [];
+  closed = false;
+
+  constructor(readonly url: string) {
+    super();
+    if (FakeSocket.throwOnCreate) {
+      throw new TypeError('bad url');
+    }
+    queueMicrotask(() => {
+      FakeSocket.script(this);
+    });
+  }
+
+  send(data: string): void {
+    this.sent.push(JSON.parse(data));
+  }
+
+  close(): void {
+    this.closed = true;
+  }
+
+  receive(message: unknown): void {
+    this.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(message) }));
+  }
+}
+
+describe('matterServerReader', () => {
+  const read = matterServerReader('ws://127.0.0.1:5580/ws');
+
+  beforeEach(() => {
+    FakeSocket.throwOnCreate = false;
+    FakeSocket.script = () => undefined;
+    vi.stubGlobal('WebSocket', FakeSocket);
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it('asks for the attribute once the server says hello, and returns its value', async () => {
+    let asked: unknown;
+    FakeSocket.script = (socket) => {
+      socket.receive({ schema_version: 1 });
+      asked = socket.sent[0];
+      socket.receive({ message_id: 'other', result: { '1/1026/0': 1 } });
+      socket.receive({ message_id: 'read', result: { '1/1026/0': 2163 } });
+    };
+
+    expect(await read({ nodeId: 9, path: '1/1026/0' })).toBe(2163);
+    expect(asked).toEqual({
+      message_id: 'read',
+      command: 'read_attribute',
+      args: { node_id: 9, attribute_path: '1/1026/0' },
+    });
+  });
+
+  it('gives undefined when the answer has no result for the attribute', async () => {
+    FakeSocket.script = (socket) => {
+      socket.receive({ schema_version: 1 });
+      socket.receive({ message_id: 'read', error_code: 1 });
+    };
+
+    expect(await read({ nodeId: 9, path: '1/1026/0' })).toBeUndefined();
+  });
+
+  it('ignores what is not a message', async () => {
+    FakeSocket.script = (socket) => {
+      socket.dispatchEvent(new MessageEvent('message', { data: 'not json' }));
+      socket.receive('a string');
+      socket.receive({ schema_version: 1 });
+      socket.receive({ message_id: 'read', result: { '1/1026/0': 1990 } });
+    };
+
+    expect(await read({ nodeId: 8, path: '1/1026/0' })).toBe(1990);
+  });
+
+  it('gives undefined when the connection fails', async () => {
+    FakeSocket.script = (socket) => {
+      socket.dispatchEvent(new Event('error'));
+    };
+
+    expect(await read({ nodeId: 9, path: '1/1026/0' })).toBeUndefined();
+  });
+
+  it('gives undefined when the socket cannot even be opened', async () => {
+    FakeSocket.throwOnCreate = true;
+
+    expect(await read({ nodeId: 9, path: '1/1026/0' })).toBeUndefined();
+  });
+
+  it('gives up after 20 seconds of silence', async () => {
+    vi.useFakeTimers();
+    const pending = read({ nodeId: 9, path: '1/1026/0' });
+
+    await vi.advanceTimersByTimeAsync(20_000);
+
+    expect(await pending).toBeUndefined();
   });
 });
