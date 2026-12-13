@@ -33,6 +33,15 @@ const configSchema = z
     pollInterval: z.number().int().min(30).max(3600).default(60),
     /** The Confort temperature set on the radiators' own dial. Display only. */
     comfortTemperature: z.number().min(10).max(28).default(19),
+    /** Another Confort temperature for some modules, by name or did. Display only, like the global one. */
+    comfortOverrides: z
+      .array(
+        z.object({
+          module: z.string(required).trim().min(1, required),
+          temperature: z.number().min(10).max(28),
+        }),
+      )
+      .default([]),
     frostSwitch: z.boolean().default(false),
     windowSwitch: z.boolean().default(false),
     /** Module names or dids to hide, case-insensitive. */
@@ -62,6 +71,10 @@ const configSchema = z
     password: config.password,
     pollIntervalMs: config.pollInterval * 1000,
     comfortTemperature: config.comfortTemperature,
+    comfortOverrides: config.comfortOverrides.map((override) => ({
+      module: override.module.toLowerCase(),
+      temperature: override.temperature,
+    })),
     frostSwitch: config.frostSwitch,
     windowSwitch: config.windowSwitch,
     excluded: lowerCaseSet(config.exclude),

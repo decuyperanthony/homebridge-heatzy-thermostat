@@ -17,6 +17,7 @@ describe('parseConfig', () => {
         frostSwitch: false,
         windowSwitch: false,
         excluded: new Set(),
+        comfortOverrides: [],
         roomSensors: [],
         matterServerUrl: 'ws://127.0.0.1:5580/ws',
         apiBaseUrl: undefined,
@@ -104,5 +105,22 @@ describe('parseConfig', () => {
       ok: false,
       error: { kind: 'invalid', issues: ['matterServerUrl: must be ws:// on localhost'] },
     });
+  });
+
+  it('reads a Confort temperature per module, lower-cased', () => {
+    const result = parseConfig({
+      ...credentials,
+      comfortOverrides: [{ module: ' Chambre ', temperature: 20 }],
+    });
+
+    expect(result.ok && result.value.comfortOverrides).toEqual([
+      { module: 'chambre', temperature: 20 },
+    ]);
+  });
+
+  it('refuses a Confort temperature out of range', () => {
+    expect(
+      parseConfig({ ...credentials, comfortOverrides: [{ module: 'Salon', temperature: 40 }] }).ok,
+    ).toBe(false);
   });
 });
