@@ -61,6 +61,7 @@ The settings screen in the Homebridge UI writes this for you. By hand, add a pla
 | `username`, `password` | (required)               | Your Heatzy account. Until both are set, the plugin stays idle.                                                                    |
 | `pollInterval`         | `60`                     | Seconds between two reads of each module, 30 to 3600. Changes made on the radiator or in the Heatzy app show up within this delay. |
 | `comfortTemperature`   | `19`                     | The Confort temperature set on your radiators' dial. Display only (see below).                                                     |
+| `comfortOverrides`     | `[]`                     | A different Confort temperature for some modules, for example `[{ "module": "Chambre", "temperature": 20 }]`. Display only.        |
 | `frostSwitch`          | `false`                  | Adds a "Hors-gel" switch per radiator.                                                                                             |
 | `windowSwitch`         | `false`                  | Adds a "Chauffage coupé (fenêtre)" switch per radiator (see below).                                                                |
 | `exclude`              | `[]`                     | Module names or dids to hide, case-insensitive.                                                                                    |

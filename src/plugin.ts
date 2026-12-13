@@ -224,7 +224,7 @@ export class HeatzyPlugin {
       client: this.#client,
       store: this.#store,
       log: this.#log,
-      comfortTemperature: this.#config.comfortTemperature,
+      comfortTemperature: this.#comfortTemperatureOf(device),
       roomTemperature: () => this.#roomTemperatures.read(device.did),
       frostSwitch: this.#config.frostSwitch,
       windowSwitch: this.#config.windowSwitch,
@@ -250,6 +250,14 @@ export class HeatzyPlugin {
           )
           .map(({ nodeId, endpoint }) => ({ did: device.did, nodeId, endpoint })),
       );
+  }
+
+  /** The Confort temperature set on this radiator's dial: its own, or the global one. */
+  #comfortTemperatureOf({ did, name }: HeatzyDevice): number {
+    const override = this.#config.comfortOverrides.find(
+      ({ module }) => module === did.toLowerCase() || module === name.toLowerCase(),
+    );
+    return override?.temperature ?? this.#config.comfortTemperature;
   }
 
   #isExcluded({ did, name }: HeatzyDevice): boolean {

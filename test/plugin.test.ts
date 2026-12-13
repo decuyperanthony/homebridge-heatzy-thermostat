@@ -78,6 +78,20 @@ const setup = async ({
   return { cloud, homebridge, plugin, log, accessory, thermostat };
 };
 
+describe('comfort temperature per module', () => {
+  it('shows its own Confort temperature for a module that has one', async () => {
+    const { thermostat } = await setup({
+      config: { comfortTemperature: 19, comfortOverrides: [{ module: 'Salon', temperature: 21 }] },
+    });
+    const target = (name: string) =>
+      thermostat(name).getCharacteristic(Characteristic.TargetTemperature).handleGetRequest();
+
+    // The fake cloud has the Salon in Confort and the Chambre in Eco (3.5 degrees lower).
+    expect(await target('Salon')).toBe(21);
+    expect(await target('Chambre')).toBe(15.5);
+  });
+});
+
 describe('room temperature', () => {
   const salonSensor = { roomSensors: [{ module: 'Salon', nodeId: 9 }] };
 

@@ -90,6 +90,28 @@
             }
           }
         }
+      },
+      "comfortOverrides": {
+        "title": "Confort temperature per module (optional)",
+        "description": "For a radiator whose dial is not set like the others. Display only.",
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "module": {
+              "title": "Module name or did",
+              "type": "string",
+              "required": true
+            },
+            "temperature": {
+              "title": "Confort temperature (°C)",
+              "type": "number",
+              "minimum": 10,
+              "maximum": 28,
+              "required": true
+            }
+          }
+        }
       }
     }
   },
@@ -107,6 +129,11 @@
         "frostSwitch",
         "windowSwitch",
         "comfortTemperature",
+        {
+          "key": "comfortOverrides",
+          "type": "array",
+          "items": ["comfortOverrides[].module", "comfortOverrides[].temperature"]
+        },
         {
           "key": "roomSensors",
           "type": "array",
