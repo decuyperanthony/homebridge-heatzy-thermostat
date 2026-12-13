@@ -7,6 +7,13 @@ import { DeviceStore } from './device-store.js';
 import { HeatzyClient, type HeatzyDevice } from './heatzy/client.js';
 import type { Log, PluginApi } from './homebridge.js';
 import { Poller } from './poller.js';
+import {
+  matterServerReader,
+  RoomTemperaturePoller,
+  RoomTemperatures,
+  type ReadAttribute,
+  type RoomSensorTarget,
+} from './room-temperature.js';
 import { PLATFORM_NAME, PLUGIN_NAME } from './settings.js';
 
 /** Modules added or removed in the Heatzy app show up within this delay. */
@@ -14,6 +21,10 @@ const DISCOVERY_INTERVAL_MS = 6 * 3_600_000;
 const DISCOVERY_RETRY_MS = 5 * 60_000;
 /** A state older than this, or 5 poll intervals, shows "No response" rather than a guess. */
 const MIN_STALE_MS = 5 * 60_000;
+
+/** A sensor not heard of for this long is forgotten: the radiator shows its mode's temperature again. */
+const ROOM_TEMPERATURE_STALE_MS = 15 * 60_000;
+const ROOM_TEMPERATURE_INTERVAL_MS = 60_000;
 
 type Client = Pick<HeatzyClient, 'listDevices' | 'getReading' | 'send'>;
 
@@ -45,6 +56,8 @@ export class HeatzyPlugin {
   readonly #client: Client;
   readonly #store: DeviceStore;
   readonly #poller: Poller;
+  readonly #roomTemperatures = new RoomTemperatures({ staleAfterMs: ROOM_TEMPERATURE_STALE_MS });
+  readonly #roomPoller: RoomTemperaturePoller | undefined;
   /** UUID → accessory, restored from the Homebridge cache or created here. */
   readonly #accessories = new Map<string, PlatformAccessory>();
   /** did → handler of a module currently on the account. */
@@ -58,11 +71,13 @@ export class HeatzyPlugin {
     api,
     config,
     client,
+    readAttribute,
   }: {
     readonly log: Log;
     readonly api: PluginApi;
     readonly config: PluginConfig;
     readonly client?: Client;
+    readonly readAttribute?: ReadAttribute;
   }) {
     this.#log = log;
     this.#api = api;
@@ -84,6 +99,16 @@ export class HeatzyPlugin {
       log,
       onUpdate: (did) => this.#handlers.get(did)?.refresh(),
     });
+    if (config.roomSensors.length > 0) {
+      this.#roomPoller = new RoomTemperaturePoller({
+        read: readAttribute ?? matterServerReader(config.matterServerUrl),
+        temperatures: this.#roomTemperatures,
+        targets: () => this.#roomSensorTargets(),
+        intervalMs: ROOM_TEMPERATURE_INTERVAL_MS,
+        log,
+        onUpdate: (did) => this.#handlers.get(did)?.refresh(),
+      });
+    }
   }
 
   /**
@@ -100,6 +125,7 @@ export class HeatzyPlugin {
       }
       this.#discoveryTimer = setInterval(() => void this.#discoverSafely(), DISCOVERY_INTERVAL_MS);
       this.#discoveryTimer.unref();
+      this.#roomPoller?.start();
       await this.#poller.start();
     } catch (error) {
       this.#log.error(`Unexpected error while starting: ${describeError(error)}`);
@@ -109,6 +135,7 @@ export class HeatzyPlugin {
   stop(): void {
     this.#stopped = true;
     this.#poller.stop();
+    this.#roomPoller?.stop();
     clearInterval(this.#discoveryTimer);
     clearTimeout(this.#retryTimer);
   }
@@ -198,6 +225,7 @@ export class HeatzyPlugin {
       store: this.#store,
       log: this.#log,
       comfortTemperature: this.#config.comfortTemperature,
+      roomTemperature: () => this.#roomTemperatures.read(device.did),
       frostSwitch: this.#config.frostSwitch,
       windowSwitch: this.#config.windowSwitch,
     });
@@ -208,6 +236,20 @@ export class HeatzyPlugin {
       this.#log.info(`Added "${device.name}" (${device.productName})`);
     }
     return handler;
+  }
+
+  /** The sensors of the configured modules that are on the account, found by name or did. */
+  #roomSensorTargets(): readonly RoomSensorTarget[] {
+    return this.#store
+      .devices()
+      .flatMap((device) =>
+        this.#config.roomSensors
+          .filter(
+            ({ module }) =>
+              module === device.did.toLowerCase() || module === device.name.toLowerCase(),
+          )
+          .map(({ nodeId, endpoint }) => ({ did: device.did, nodeId, endpoint })),
+      );
   }
 
   #isExcluded({ did, name }: HeatzyDevice): boolean {

@@ -56,14 +56,16 @@ The settings screen in the Homebridge UI writes this for you. By hand, add a pla
 }
 ```
 
-| Key                    | Default    | Description                                                                                                                        |
-| ---------------------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `username`, `password` | (required) | Your Heatzy account. Until both are set, the plugin stays idle.                                                                    |
-| `pollInterval`         | `60`       | Seconds between two reads of each module, 30 to 3600. Changes made on the radiator or in the Heatzy app show up within this delay. |
-| `comfortTemperature`   | `19`       | The Confort temperature set on your radiators' dial. Display only (see below).                                                     |
-| `frostSwitch`          | `false`    | Adds a "Hors-gel" switch per radiator.                                                                                             |
-| `windowSwitch`         | `false`    | Adds a "Chauffage coupé (fenêtre)" switch per radiator (see below).                                                                |
-| `exclude`              | `[]`       | Module names or dids to hide, case-insensitive.                                                                                    |
+| Key                    | Default                  | Description                                                                                                                        |
+| ---------------------- | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `username`, `password` | (required)               | Your Heatzy account. Until both are set, the plugin stays idle.                                                                    |
+| `pollInterval`         | `60`                     | Seconds between two reads of each module, 30 to 3600. Changes made on the radiator or in the Heatzy app show up within this delay. |
+| `comfortTemperature`   | `19`                     | The Confort temperature set on your radiators' dial. Display only (see below).                                                     |
+| `frostSwitch`          | `false`                  | Adds a "Hors-gel" switch per radiator.                                                                                             |
+| `windowSwitch`         | `false`                  | Adds a "Chauffage coupé (fenêtre)" switch per radiator (see below).                                                                |
+| `exclude`              | `[]`                     | Module names or dids to hide, case-insensitive.                                                                                    |
+| `roomSensors`          | `[]`                     | A Matter temperature sensor per module, to show the real temperature of the room (see below).                                      |
+| `matterServerUrl`      | `ws://127.0.0.1:5580/ws` | The matter-server that holds the sensors. Only `ws://` on this machine is accepted.                                                |
 
 ### Window switch
 
@@ -78,6 +80,21 @@ With `windowSwitch`, each radiator gets a "Chauffage coupé (fenêtre)" switch (
 ### About temperatures
 
 A fil-pilote module sends **orders** (Confort, Eco, Hors-gel, Off), not temperatures, and has no sensor. The temperature shown in Apple Home is only a hint for the current mode: Confort shows `comfortTemperature`, Eco 3.5 °C less, Hors-gel 7 °C, Off 10 °C. Changing the temperature in Apple Home does nothing: the radiator's own dial sets Confort.
+
+### Room temperature from a Matter sensor
+
+Optionally, give each module the Matter temperature sensor of its room (for example an IKEA TIMMERFLOTTE, which a [matter-server](https://github.com/matter-js/matterjs-server) on the same machine holds as a second admin next to Apple Home):
+
+```json
+"roomSensors": [
+  { "module": "Salon", "nodeId": 9 },
+  { "module": "Chambre", "nodeId": 8, "endpoint": 1 }
+]
+```
+
+- `module` is the name or did of the module, `nodeId` the node of the sensor in the matter-server, `endpoint` the temperature endpoint (default 1).
+- Apple Home then shows the **real temperature of the room** as the current temperature. The target temperature stays the one of the mode: the room's temperature says nothing about it.
+- The sensors are read once a minute. If one does not answer for 15 minutes, or answers with a value that is not a temperature, the thermostat shows the temperature of its mode again, as without sensors. Nothing else changes: the modes are still sent to the radiator the same way.
 
 ### Siri
 

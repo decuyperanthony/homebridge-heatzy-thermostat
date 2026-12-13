@@ -27,6 +27,7 @@ export class HeatzyAccessory {
     store,
     log,
     comfortTemperature,
+    roomTemperature,
     frostSwitch,
     windowSwitch,
   }: {
@@ -37,6 +38,8 @@ export class HeatzyAccessory {
     readonly store: DeviceStore;
     readonly log: Log;
     readonly comfortTemperature: number;
+    /** The temperature of the room from a sensor, or null: the thermostat then shows its mode's. */
+    readonly roomTemperature: () => number | null;
     readonly frostSwitch: boolean;
     readonly windowSwitch: boolean;
   }) {
@@ -98,7 +101,7 @@ export class HeatzyAccessory {
       },
     };
 
-    this.#thermostat = new ThermostatService(context, { comfortTemperature });
+    this.#thermostat = new ThermostatService(context, { comfortTemperature, roomTemperature });
     this.#frostSwitch = FrostSwitchService.sync(context, { enabled: frostSwitch });
     this.#windowSwitch = WindowSwitchService.sync(context, { enabled: windowSwitch });
   }

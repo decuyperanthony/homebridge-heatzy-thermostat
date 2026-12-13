@@ -8,6 +8,7 @@ import { fakeHomebridge, required } from './fake-homebridge.js';
 import { HeatzyError } from '../src/heatzy/errors.js';
 import type { HeatzyDevice } from '../src/heatzy/client.js';
 import { err, ok, type Result } from '../src/result.js';
+import type { ReadAttribute } from '../src/room-temperature.js';
 import { fakeLog, salon, testConfig } from './helpers.js';
 
 const { Characteristic, HAPStatus, Service } = hap;
@@ -19,6 +20,7 @@ const setup = async ({
   cachedFrostSwitch = false,
   cachedContext = {},
   cloudDown = false,
+  readAttribute,
 }: {
   config?: Record<string, unknown>;
   /** dids of accessories Homebridge restores from its cache, as a previous run saved them. */
@@ -27,6 +29,8 @@ const setup = async ({
   /** Extra context saved in the cached accessories, as a previous run left it. */
   cachedContext?: Record<string, unknown>;
   cloudDown?: boolean;
+  /** Stands for the matter-server that holds the room sensors. */
+  readAttribute?: ReadAttribute;
 } = {}) => {
   const cloud = await FakeHeatzyCloud.start();
   cloud.down = cloudDown;
@@ -42,6 +46,7 @@ const setup = async ({
     log,
     api: homebridge.api,
     config: required(parsed.ok ? parsed.value : null, 'valid config'),
+    ...(readAttribute === undefined ? {} : { readAttribute }),
   });
   onTestFinished(async () => {
     plugin.stop();
@@ -72,6 +77,64 @@ const setup = async ({
     required(accessory(name).getService(Service.Thermostat), `thermostat ${name}`);
   return { cloud, homebridge, plugin, log, accessory, thermostat };
 };
+
+describe('room temperature', () => {
+  const salonSensor = { roomSensors: [{ module: 'Salon', nodeId: 9 }] };
+
+  it('shows the temperature of the room instead of the one of the mode', async () => {
+    const { thermostat } = await setup({
+      config: salonSensor,
+      readAttribute: ({ nodeId, path }) =>
+        Promise.resolve(nodeId === 9 && path === '1/1026/0' ? 2163 : undefined),
+    });
+    const current = thermostat('Salon').getCharacteristic(Characteristic.CurrentTemperature);
+
+    await vi.waitFor(async () => {
+      expect(await current.handleGetRequest()).toBe(21.6);
+    });
+    // The module without a sensor keeps showing the temperature of its mode.
+    expect(
+      await thermostat('Chambre')
+        .getCharacteristic(Characteristic.CurrentTemperature)
+        .handleGetRequest(),
+    ).toBe(15.5);
+  });
+
+  it('keeps the target on the mode: only the current temperature follows the room', async () => {
+    const { thermostat } = await setup({
+      config: salonSensor,
+      readAttribute: () => Promise.resolve(2163),
+    });
+    const salonThermostat = thermostat('Salon');
+
+    await vi.waitFor(async () => {
+      expect(
+        await salonThermostat
+          .getCharacteristic(Characteristic.CurrentTemperature)
+          .handleGetRequest(),
+      ).toBe(21.6);
+    });
+    expect(
+      await salonThermostat.getCharacteristic(Characteristic.TargetTemperature).handleGetRequest(),
+    ).not.toBe(21.6);
+  });
+
+  it('falls back on the temperature of the mode when the sensor does not answer', async () => {
+    const { thermostat, log } = await setup({
+      config: salonSensor,
+      readAttribute: () => Promise.resolve(undefined),
+    });
+
+    await vi.waitFor(() => {
+      expect(log.warn).toHaveBeenCalledWith(expect.stringContaining('No room temperature'));
+    });
+    expect(
+      await thermostat('Salon')
+        .getCharacteristic(Characteristic.CurrentTemperature)
+        .handleGetRequest(),
+    ).toBe(19);
+  });
+});
 
 describe('discovery', () => {
   it('shows each module as a thermostat with its current mode', async () => {

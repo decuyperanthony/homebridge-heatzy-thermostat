@@ -23,7 +23,9 @@
         "title": "Heatzy password",
         "type": "string",
         "required": true,
-        "x-schema-form": { "type": "password" }
+        "x-schema-form": {
+          "type": "password"
+        }
       },
       "pollInterval": {
         "title": "Refresh interval (seconds)",
@@ -56,12 +58,47 @@
         "title": "Modules to hide",
         "description": "Module names or dids, as shown in the Heatzy app.",
         "type": "array",
-        "items": { "type": "string", "title": "Name or did", "minLength": 1 }
+        "items": {
+          "type": "string",
+          "title": "Name or did",
+          "minLength": 1
+        }
+      },
+      "roomSensors": {
+        "title": "Room temperature sensors (optional)",
+        "description": "Apple Home then shows the real temperature of the room on the thermostat, read from a Matter temperature sensor held by a matter-server on this machine. Without a sensor, the temperature of the mode is shown.",
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "module": {
+              "title": "Module name or did",
+              "type": "string",
+              "required": true
+            },
+            "nodeId": {
+              "title": "Matter node id of the sensor",
+              "type": "integer",
+              "minimum": 1,
+              "required": true
+            },
+            "endpoint": {
+              "title": "Temperature endpoint",
+              "type": "integer",
+              "default": 1,
+              "minimum": 0
+            }
+          }
+        }
       }
     }
   },
   "layout": [
-    { "type": "flex", "flex-flow": "row wrap", "items": ["username", "password"] },
+    {
+      "type": "flex",
+      "flex-flow": "row wrap",
+      "items": ["username", "password"]
+    },
     {
       "type": "fieldset",
       "title": "Options",
@@ -70,8 +107,17 @@
         "frostSwitch",
         "windowSwitch",
         "comfortTemperature",
+        {
+          "key": "roomSensors",
+          "type": "array",
+          "items": ["roomSensors[].module", "roomSensors[].nodeId", "roomSensors[].endpoint"]
+        },
         "pollInterval",
-        { "key": "exclude", "type": "array", "items": ["exclude[]"] },
+        {
+          "key": "exclude",
+          "type": "array",
+          "items": ["exclude[]"]
+        },
         "name"
       ]
     }
