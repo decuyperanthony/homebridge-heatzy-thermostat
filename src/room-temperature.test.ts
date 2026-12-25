@@ -192,6 +192,8 @@ class FakeSocket extends EventTarget {
   }
 }
 
+const node = (attributes: Record<string, unknown>) => ({ available: true, attributes });
+
 describe('matterServerReader', () => {
   const read = matterServerReader('ws://127.0.0.1:5580/ws');
 
@@ -210,16 +212,28 @@ describe('matterServerReader', () => {
     FakeSocket.script = (socket) => {
       socket.receive({ schema_version: 1 });
       asked = socket.sent[0];
-      socket.receive({ message_id: 'other', result: { '1/1026/0': 1 } });
-      socket.receive({ message_id: 'read', result: { '1/1026/0': 2163 } });
+      socket.receive({ message_id: 'other', result: node({ '1/1026/0': 1 }) });
+      socket.receive({ message_id: 'read', result: node({ '1/1026/0': 2163 }) });
     };
 
     expect(await read({ nodeId: 9, path: '1/1026/0' })).toBe(2163);
     expect(asked).toEqual({
       message_id: 'read',
-      command: 'read_attribute',
-      args: { node_id: 9, attribute_path: '1/1026/0' },
+      command: 'get_node',
+      args: { node_id: 9 },
     });
+  });
+
+  it('gives undefined for a sensor that is gone, whatever its last value was', async () => {
+    FakeSocket.script = (socket) => {
+      socket.receive({ schema_version: 1 });
+      socket.receive({
+        message_id: 'read',
+        result: { ...node({ '1/1026/0': 2163 }), available: false },
+      });
+    };
+
+    expect(await read({ nodeId: 9, path: '1/1026/0' })).toBeUndefined();
   });
 
   it('gives undefined when the answer has no result for the attribute', async () => {
@@ -236,7 +250,7 @@ describe('matterServerReader', () => {
       socket.dispatchEvent(new MessageEvent('message', { data: 'not json' }));
       socket.receive('a string');
       socket.receive({ schema_version: 1 });
-      socket.receive({ message_id: 'read', result: { '1/1026/0': 1990 } });
+      socket.receive({ message_id: 'read', result: node({ '1/1026/0': 1990 }) });
     };
 
     expect(await read({ nodeId: 8, path: '1/1026/0' })).toBe(1990);

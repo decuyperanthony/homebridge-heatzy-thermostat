@@ -59,7 +59,11 @@ export class RoomTemperatures {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null;
 
-/** Talks to a matter-server (the one of the Home Assistant / python-matter-server family). */
+/**
+ * Talks to a matter-server (the one of the Home Assistant / python-matter-server family). Reads what the server
+ * remembers of the node, which the sensor itself keeps fresh, and never `read_attribute`: that wakes a battery sensor
+ * at every poll and takes 4 to 15 seconds. A node that is gone gives undefined, not its last value.
+ */
 export const matterServerReader =
   (url: string): ReadAttribute =>
   ({ nodeId, path }) =>
@@ -96,15 +100,17 @@ export const matterServerReader =
           socket.send(
             JSON.stringify({
               message_id: 'read',
-              command: 'read_attribute',
-              args: { node_id: nodeId, attribute_path: path },
+              command: 'get_node',
+              args: { node_id: nodeId },
             }),
           );
           return;
         }
         if (message['message_id'] === 'read') {
-          const result = message['result'];
-          done(isRecord(result) ? result[path] : undefined);
+          const node = message['result'];
+          const attributes =
+            isRecord(node) && node['available'] === true ? node['attributes'] : null;
+          done(isRecord(attributes) ? attributes[path] : undefined);
         }
       });
     });
