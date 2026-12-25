@@ -6,7 +6,11 @@ export type Log = Pick<Logging, 'debug' | 'info' | 'warn' | 'error'>;
 
 export type PluginApi = Pick<
   API,
-  'hap' | 'platformAccessory' | 'registerPlatformAccessories' | 'unregisterPlatformAccessories'
+  | 'hap'
+  | 'platformAccessory'
+  | 'registerPlatformAccessories'
+  | 'updatePlatformAccessories'
+  | 'unregisterPlatformAccessories'
 >;
 
 export type PlatformApi = PluginApi & {

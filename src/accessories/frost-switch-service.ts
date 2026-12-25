@@ -1,6 +1,7 @@
 import type { Service } from 'homebridge';
 import type { DeviceSnapshot } from '../device-store.js';
 import { planFrostChange } from '../domain/homekit.js';
+import { nameOnce } from './configured-name.js';
 import type { ServiceContext } from './types.js';
 
 /** Service subtype, stable so the switch keeps its room and scenes in Apple Home. */
@@ -40,9 +41,7 @@ export class FrostSwitchService {
     }
     const label = `${name} Hors-gel`;
     const service = existing ?? accessory.addService(hap.Service.Switch, label, FROST_SUBTYPE);
-    // Without a configured name, Apple Home shows the accessory name for every service.
-    service.addOptionalCharacteristic(hap.Characteristic.ConfiguredName);
-    service.setCharacteristic(hap.Characteristic.ConfiguredName, label);
+    nameOnce({ hap, service, label });
     return new FrostSwitchService(context, service);
   }
 

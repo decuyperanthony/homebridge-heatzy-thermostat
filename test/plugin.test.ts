@@ -198,8 +198,55 @@ describe('discovery', () => {
     expect(homebridge.registered().map((accessory) => accessory.displayName)).toEqual(['Chambre']);
 
     cloud.modules.delete('did-chambre');
+    cloud.modules.set('did-bureau', {
+      ...cloud.module('did-salon'),
+      did: 'did-bureau',
+      dev_alias: 'Bureau',
+    });
     await plugin.discover();
-    expect(homebridge.registered()).toEqual([]);
+    expect(homebridge.registered().map((accessory) => accessory.displayName)).toEqual([
+      'Chambre',
+      'Bureau',
+    ]);
+
+    await plugin.discover(); // Absent twice in a row: really gone.
+    expect(homebridge.registered().map((accessory) => accessory.displayName)).toEqual(['Bureau']);
+  });
+
+  it('keeps every accessory when the account answers an empty list', async () => {
+    const { cloud, homebridge, plugin, log } = await setup();
+    cloud.modules.clear();
+
+    await plugin.discover();
+    await plugin.discover();
+    await plugin.discover();
+
+    expect(homebridge.registered()).toHaveLength(2);
+    expect(log.warn).toHaveBeenCalledWith(expect.stringContaining('Kept for now'));
+  });
+
+  it('keeps a module that was absent from one list only', async () => {
+    const { cloud, homebridge, plugin } = await setup();
+    const chambre = cloud.module('did-chambre');
+
+    for (let glitch = 0; glitch < 3; glitch += 1) {
+      cloud.modules.delete('did-chambre');
+      await plugin.discover();
+      cloud.modules.set('did-chambre', chambre);
+      await plugin.discover();
+    }
+
+    expect(homebridge.registered()).toHaveLength(2);
+  });
+
+  it('follows a module renamed in the Heatzy app', async () => {
+    const { cloud, accessory, plugin, homebridge } = await setup();
+    cloud.modules.set('did-salon', { ...cloud.module('did-salon'), dev_alias: 'Séjour' });
+
+    await plugin.discover();
+
+    expect(accessory('Salon').context['device']).toMatchObject({ name: 'Séjour' });
+    expect(homebridge.saves()).toBe(1);
   });
 
   it('removes a cached frost switch once the option is turned off', async () => {

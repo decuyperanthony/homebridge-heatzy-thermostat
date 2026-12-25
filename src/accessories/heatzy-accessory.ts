@@ -30,6 +30,7 @@ export class HeatzyAccessory {
     roomTemperature,
     frostSwitch,
     windowSwitch,
+    persist,
   }: {
     readonly hap: HAP;
     readonly accessory: PlatformAccessory;
@@ -42,6 +43,8 @@ export class HeatzyAccessory {
     readonly roomTemperature: () => number | null;
     readonly frostSwitch: boolean;
     readonly windowSwitch: boolean;
+    /** Writes the accessory's context to disk. */
+    readonly persist: () => void;
   }) {
     const { Characteristic, Service } = hap;
     this.#did = device.did;
@@ -73,10 +76,13 @@ export class HeatzyAccessory {
         return snapshot;
       },
       refreshSoon,
+      intended: () => store.intended(device.did),
+      isOverdue: () => store.isOverdue(device.did),
+      persist,
       forgetWindow: () => {
         this.#windowSwitch?.forget();
       },
-      execute: (plan) => {
+      execute: (plan, { retry = false } = {}) => {
         const run = this.#queue.then(async () => {
           // Planned here, not when the tap arrived: a previous plan may have changed the state.
           const known = store.lastKnown(device.did);
@@ -90,11 +96,17 @@ export class HeatzyAccessory {
           const label = commands.map(describeCommand).join(', then ');
           const result = await runCommands({ client, store, did: device.did, commands });
           refreshSoon();
+          const name = store.nameOf(device.did) ?? device.name;
           if (!result.ok) {
-            log.error(`"${device.name}": cannot apply ${label}: ${result.error.message}`);
+            const message = `"${name}": cannot apply ${label}: ${result.error.message}`;
+            if (retry) {
+              log.debug(message);
+            } else {
+              log.error(message);
+            }
             throw noResponse(hap);
           }
-          log.info(`"${device.name}": ${label}`);
+          log.info(`"${name}": ${label}${retry ? ' (sent again for the window)' : ''}`);
         });
         this.#queue = run.catch(() => undefined); // a failed plan must not block the next ones
         return run;
@@ -104,6 +116,17 @@ export class HeatzyAccessory {
     this.#thermostat = new ThermostatService(context, { comfortTemperature, roomTemperature });
     this.#frostSwitch = FrostSwitchService.sync(context, { enabled: frostSwitch });
     this.#windowSwitch = WindowSwitchService.sync(context, { enabled: windowSwitch });
+  }
+
+  /** After a reading: the cloud answers, so finish what the window switch could not do before. */
+  async onReading(): Promise<void> {
+    this.refresh();
+    await this.#windowSwitch?.followUp();
+  }
+
+  /** The window's own sensor says it is shut, whatever Apple Home told us. */
+  async onWindowShut(): Promise<void> {
+    await this.#windowSwitch?.onWindowShut();
   }
 
   /** Pushes the stored state to Apple Home, unless it is too old to trust. */
