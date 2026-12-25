@@ -39,6 +39,8 @@ const loadPlatformAccessory = async (): Promise<PlatformAccessoryClass> => {
 export type FakeHomebridge = {
   readonly api: PlatformApi;
   readonly registered: () => readonly PlatformAccessory[];
+  /** How many times an accessory was written to disk. */
+  readonly saves: () => number;
   readonly emit: (event: 'didFinishLaunching' | 'shutdown') => void;
   readonly listenerCount: () => number;
 };
@@ -46,11 +48,15 @@ export type FakeHomebridge = {
 export const fakeHomebridge = async (): Promise<FakeHomebridge> => {
   const events = new EventEmitter();
   let registered: readonly PlatformAccessory[] = [];
+  let saves = 0;
   const api: PlatformApi = {
     hap,
     platformAccessory: await loadPlatformAccessory(),
     registerPlatformAccessories: (_plugin, _platform, accessories) => {
       registered = [...registered, ...accessories];
+    },
+    updatePlatformAccessories: (accessories) => {
+      saves += accessories.length;
     },
     unregisterPlatformAccessories: (_plugin, _platform, accessories) => {
       registered = registered.filter((accessory) => !accessories.includes(accessory));
@@ -63,6 +69,7 @@ export const fakeHomebridge = async (): Promise<FakeHomebridge> => {
   return {
     api,
     registered: () => registered,
+    saves: () => saves,
     emit: (event) => {
       events.emit(event);
     },

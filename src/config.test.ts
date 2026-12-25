@@ -19,6 +19,7 @@ describe('parseConfig', () => {
         excluded: new Set(),
         comfortOverrides: [],
         roomSensors: [],
+        windowSensors: [],
         matterServerUrl: 'ws://127.0.0.1:5580/ws',
         apiBaseUrl: undefined,
       },

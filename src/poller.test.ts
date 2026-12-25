@@ -27,10 +27,10 @@ describe('nextPollDelay', () => {
   it.each([
     [0, 60_000],
     [1, 120_000],
-    [2, 240_000],
-    [3, 480_000],
-    [4, 600_000],
-    [9, 600_000],
+    [2, 120_000],
+    [3, 120_000],
+    [4, 120_000],
+    [9, 120_000],
   ])('waits after %d failed rounds: %d ms', (failedRounds, expected) => {
     expect(nextPollDelay({ intervalMs: INTERVAL_MS, failedRounds })).toBe(expected);
   });
@@ -124,13 +124,13 @@ describe('Poller schedule', () => {
     await poller.start();
     expect(rounds()).toBe(1);
 
-    // Every module failed: the next round waits 2 minutes, then 4.
+    // Every module failed: the next round waits 2 minutes, and never more.
     await vi.advanceTimersByTimeAsync(2 * INTERVAL_MS - 1);
     expect(rounds()).toBe(1);
     await vi.advanceTimersByTimeAsync(1);
     expect(rounds()).toBe(2);
 
-    await vi.advanceTimersByTimeAsync(4 * INTERVAL_MS - 1);
+    await vi.advanceTimersByTimeAsync(2 * INTERVAL_MS - 1);
     expect(rounds()).toBe(2);
     await vi.advanceTimersByTimeAsync(1);
     expect(rounds()).toBe(3);

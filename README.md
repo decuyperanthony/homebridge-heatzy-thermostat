@@ -66,6 +66,7 @@ The settings screen in the Homebridge UI writes this for you. By hand, add a pla
 | `windowSwitch`         | `false`                  | Adds a "Chauffage coupé (fenêtre)" switch per radiator (see below).                                                                |
 | `exclude`              | `[]`                     | Module names or dids to hide, case-insensitive.                                                                                    |
 | `roomSensors`          | `[]`                     | A Matter temperature sensor per module, to show the real temperature of the room (see below).                                      |
+| `windowSensors`        | `[]`                     | A Matter contact sensor per module, a safety net for `windowSwitch` (see below).                                                   |
 | `matterServerUrl`      | `ws://127.0.0.1:5580/ws` | The matter-server that holds the sensors. Only `ws://` on this machine is accepted.                                                |
 
 ### Window switch
@@ -77,6 +78,18 @@ With `windowSwitch`, each radiator gets a "Chauffage coupé (fenêtre)" switch (
 - On twice keeps the first memory. Off without a memory does nothing.
 - Choosing a mode yourself (Home app, Siri, scene, Hors-gel switch) wins: the window switch turns off and forgets, so the next opening turns the radiator off again.
 - There is no delay: a window opened for 10 seconds turns the radiator off for 10 seconds.
+- If the Heatzy cloud refuses the change, it is sent again at each reading until it works: a shut window never leaves the radiator off. If the cloud accepts it but still shows the old mode 5 minutes later, the mode is sent once more.
+- The cloud can repeat the previous mode for minutes after a change. The plugin remembers the mode that was asked for, not that old answer.
+
+Apple Home tells the plugin only once that a window was shut. If Homebridge was restarting at that moment, the news is lost. As a safety net, give the plugin the window's own Matter contact sensor (for example an IKEA MYGGBETT held by the matter-server, like the room sensors below):
+
+```json
+"windowSensors": [
+  { "module": "Salon", "nodeId": 16 }
+]
+```
+
+The heating then comes back within two minutes when the sensor says the window is shut. The sensor never cuts the heating by itself, and a switch turned on by hand with the window shut is turned off again.
 
 ### About temperatures
 

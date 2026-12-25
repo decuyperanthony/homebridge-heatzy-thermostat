@@ -56,6 +56,16 @@ const configSchema = z
         }),
       )
       .default([]),
+    /** Optional: the Matter contact sensor of the window next to a module, a safety net for `windowSwitch`. */
+    windowSensors: z
+      .array(
+        z.object({
+          module: z.string(required).trim().min(1, required),
+          nodeId: z.number().int().min(1),
+          endpoint: z.number().int().min(0).default(1),
+        }),
+      )
+      .default([]),
     matterServerUrl: z
       .url()
       .refine(isLocalWebSocketUrl, 'must be ws:// on localhost')
@@ -79,6 +89,11 @@ const configSchema = z
     windowSwitch: config.windowSwitch,
     excluded: lowerCaseSet(config.exclude),
     roomSensors: config.roomSensors.map((sensor) => ({
+      module: sensor.module.toLowerCase(),
+      nodeId: sensor.nodeId,
+      endpoint: sensor.endpoint,
+    })),
+    windowSensors: config.windowSensors.map((sensor) => ({
       module: sensor.module.toLowerCase(),
       nodeId: sensor.nodeId,
       endpoint: sensor.endpoint,

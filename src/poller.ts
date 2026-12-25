@@ -5,7 +5,8 @@ import type { HeatzyClient, HeatzyDevice } from './heatzy/client.js';
 import type { HeatzyError } from './heatzy/errors.js';
 import type { Log } from './homebridge.js';
 
-const MAX_BACKOFF_MS = 10 * 60_000;
+/** Short: after a power cut the radiators must be back soon after the internet is. */
+const MAX_BACKOFF_MS = 2 * 60_000;
 
 /** Delay before the next round: doubles after each round where every module failed. */
 export const nextPollDelay = ({
@@ -82,12 +83,15 @@ export class Poller {
       succeeded += 1;
       this.#reportRecovery(device);
       const { mode, rawMode, programmeOn } = reading.value;
+      this.#store.recordReading(device.did, { mode, programmeOn });
       if (mode === null) {
         this.#warnUnknownMode(device, rawMode);
-      } else {
-        this.#reportMode(device, mode);
       }
-      this.#store.recordReading(device.did, { mode, programmeOn });
+      // What the store kept, not the raw answer: the cloud repeats old modes after a command.
+      const kept = this.#store.lastKnown(device.did)?.mode ?? null;
+      if (kept !== null) {
+        this.#reportMode(device, kept);
+      }
       this.#onUpdate(device.did);
     }
     return { succeeded, failed };

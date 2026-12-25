@@ -112,6 +112,33 @@
             }
           }
         }
+      },
+      "windowSensors": {
+        "title": "Window sensors (optional)",
+        "description": "The Matter contact sensor of the window next to a module, held by a matter-server on this machine. If Homebridge missed that the window was shut, the heating comes back within two minutes. Needs the window switch.",
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "module": {
+              "title": "Module name or did",
+              "type": "string",
+              "required": true
+            },
+            "nodeId": {
+              "title": "Matter node id of the sensor",
+              "type": "integer",
+              "minimum": 1,
+              "required": true
+            },
+            "endpoint": {
+              "title": "Contact endpoint",
+              "type": "integer",
+              "default": 1,
+              "minimum": 0
+            }
+          }
+        }
       }
     }
   },
@@ -145,7 +172,12 @@
           "type": "array",
           "items": ["exclude[]"]
         },
-        "name"
+        "name",
+        {
+          "key": "windowSensors",
+          "type": "array",
+          "items": ["windowSensors[].module", "windowSensors[].nodeId", "windowSensors[].endpoint"]
+        }
       ]
     }
   ]

@@ -15,6 +15,7 @@ import {
   type RoomSensorTarget,
 } from './room-temperature.js';
 import { PLATFORM_NAME, PLUGIN_NAME } from './settings.js';
+import { WindowSensorPoller } from './window-sensor.js';
 
 /** Modules added or removed in the Heatzy app show up within this delay. */
 const DISCOVERY_INTERVAL_MS = 6 * 3_600_000;
@@ -25,6 +26,7 @@ const MIN_STALE_MS = 5 * 60_000;
 /** A sensor not heard of for this long is forgotten: the radiator shows its mode's temperature again. */
 const ROOM_TEMPERATURE_STALE_MS = 15 * 60_000;
 const ROOM_TEMPERATURE_INTERVAL_MS = 60_000;
+const WINDOW_SENSOR_INTERVAL_MS = 60_000;
 
 type Client = Pick<HeatzyClient, 'listDevices' | 'getReading' | 'send'>;
 
@@ -58,10 +60,13 @@ export class HeatzyPlugin {
   readonly #poller: Poller;
   readonly #roomTemperatures = new RoomTemperatures({ staleAfterMs: ROOM_TEMPERATURE_STALE_MS });
   readonly #roomPoller: RoomTemperaturePoller | undefined;
+  readonly #windowPoller: WindowSensorPoller | undefined;
   /** UUID → accessory, restored from the Homebridge cache or created here. */
   readonly #accessories = new Map<string, PlatformAccessory>();
   /** did → handler of a module currently on the account. */
   readonly #handlers = new Map<string, HeatzyAccessory>();
+  /** UUIDs of accessories absent from the last list: removed if the next one confirms it. */
+  #missing: ReadonlySet<string> = new Set();
   #discoveryTimer: NodeJS.Timeout | undefined;
   #retryTimer: NodeJS.Timeout | undefined;
   #stopped = false;
@@ -97,13 +102,27 @@ export class HeatzyPlugin {
       store: this.#store,
       intervalMs: config.pollIntervalMs,
       log,
-      onUpdate: (did) => this.#handlers.get(did)?.refresh(),
+      onUpdate: (did) => {
+        this.#runQuietly(did, (handler) => handler.onReading());
+      },
     });
+    const read = readAttribute ?? matterServerReader(config.matterServerUrl);
+    if (config.windowSwitch && config.windowSensors.length > 0) {
+      this.#windowPoller = new WindowSensorPoller({
+        read,
+        targets: () => this.#sensorTargets(config.windowSensors),
+        intervalMs: WINDOW_SENSOR_INTERVAL_MS,
+        log,
+        onShut: (did) => {
+          this.#runQuietly(did, (handler) => handler.onWindowShut());
+        },
+      });
+    }
     if (config.roomSensors.length > 0) {
       this.#roomPoller = new RoomTemperaturePoller({
-        read: readAttribute ?? matterServerReader(config.matterServerUrl),
+        read,
         temperatures: this.#roomTemperatures,
-        targets: () => this.#roomSensorTargets(),
+        targets: () => this.#sensorTargets(config.roomSensors),
         intervalMs: ROOM_TEMPERATURE_INTERVAL_MS,
         log,
         onUpdate: (did) => this.#handlers.get(did)?.refresh(),
@@ -126,6 +145,7 @@ export class HeatzyPlugin {
       this.#discoveryTimer = setInterval(() => void this.#discoverSafely(), DISCOVERY_INTERVAL_MS);
       this.#discoveryTimer.unref();
       this.#roomPoller?.start();
+      this.#windowPoller?.start();
       await this.#poller.start();
     } catch (error) {
       this.#log.error(`Unexpected error while starting: ${describeError(error)}`);
@@ -136,11 +156,29 @@ export class HeatzyPlugin {
     this.#stopped = true;
     this.#poller.stop();
     this.#roomPoller?.stop();
+    this.#windowPoller?.stop();
     clearInterval(this.#discoveryTimer);
     clearTimeout(this.#retryTimer);
   }
 
-  /** Matches the accessories with the modules of the account: adds, keeps and removes. */
+  /**
+   * Work nobody is waiting for: a failure is logged, never thrown, and tried again at the next
+   * reading.
+   */
+  #runQuietly(did: string, work: (handler: HeatzyAccessory) => Promise<void>): void {
+    const handler = this.#handlers.get(did);
+    if (handler) {
+      work(handler).catch((error: unknown) => {
+        this.#log.debug(`Will try again at the next reading: ${describeError(error)}`);
+      });
+    }
+  }
+
+  /**
+   * Matches the accessories with the modules of the account: adds, keeps and removes. Removing an
+   * accessory loses its room, scenes and automations in Apple Home, so a module has to be absent
+   * from two lists in a row, and an empty list is never believed.
+   */
   async discover(): Promise<void> {
     const result = await this.#client.listDevices();
     if (!result.ok) {
@@ -158,33 +196,65 @@ export class HeatzyPlugin {
 
     for (const [uuid, device] of wanted) {
       this.#store.track(device);
-      if (!this.#handlers.has(device.did)) {
+      if (this.#handlers.has(device.did)) {
+        this.#rename(uuid, device);
+      } else {
         this.#handlers.set(device.did, this.#attach(uuid, device));
       }
     }
 
-    const kept = new Set(devices.map((device) => device.did));
-    for (const did of this.#handlers.keys()) {
-      if (!kept.has(did)) {
+    const excluded = new Set(
+      result.value
+        .filter((device) => this.#isExcluded(device))
+        .map((device) => this.#api.hap.uuid.generate(accessoryUuidSeed(device.did))),
+    );
+    const absent = [...this.#accessories.values()].filter(
+      (accessory) => !wanted.has(accessory.UUID),
+    );
+    const removed = absent.filter((accessory) => {
+      const device = cachedDevice(accessory);
+      return (
+        excluded.has(accessory.UUID) ||
+        (device !== null && this.#isExcluded(device)) ||
+        (result.value.length > 0 && this.#missing.has(accessory.UUID))
+      );
+    });
+    this.#remove(removed);
+
+    const missing = absent.filter((accessory) => !removed.includes(accessory));
+    for (const accessory of missing) {
+      this.#log.warn(
+        `"${accessory.displayName}" is not in the Heatzy account's list. Kept for now, and removed if the next list confirms it.`,
+      );
+    }
+    this.#missing = new Set(missing.map((accessory) => accessory.UUID));
+
+    this.#log.info(`Heatzy modules: ${devices.map((device) => device.name).join(', ') || 'none'}`);
+  }
+
+  #remove(accessories: readonly PlatformAccessory[]): void {
+    if (accessories.length === 0) {
+      return;
+    }
+    for (const accessory of accessories) {
+      this.#accessories.delete(accessory.UUID);
+      const did = cachedDevice(accessory)?.did;
+      if (did !== undefined) {
         this.#handlers.delete(did);
         this.#store.forget(did);
       }
+      this.#log.info(`Removed "${accessory.displayName}" (excluded, or no longer on the account)`);
     }
+    this.#api.unregisterPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [...accessories]);
+  }
 
-    const stale = [...this.#accessories.values()].filter(
-      (accessory) => !wanted.has(accessory.UUID),
-    );
-    if (stale.length > 0) {
-      for (const accessory of stale) {
-        this.#accessories.delete(accessory.UUID);
-        this.#log.info(
-          `Removed "${accessory.displayName}" (excluded, or no longer on the account)`,
-        );
-      }
-      this.#api.unregisterPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, stale);
+  /** Keeps the name given in the Heatzy app: settings and logs use it from the next start. */
+  #rename(uuid: string, device: HeatzyDevice): void {
+    const accessory = this.#accessories.get(uuid);
+    if (accessory && cachedDevice(accessory)?.name !== device.name) {
+      accessory.context[DEVICE_CONTEXT_KEY] = device;
+      this.#api.updatePlatformAccessories([accessory]);
     }
-
-    this.#log.info(`Heatzy modules: ${devices.map((device) => device.name).join(', ') || 'none'}`);
   }
 
   #restore(restored: readonly PlatformAccessory[]): void {
@@ -228,6 +298,9 @@ export class HeatzyPlugin {
       roomTemperature: () => this.#roomTemperatures.read(device.did),
       frostSwitch: this.#config.frostSwitch,
       windowSwitch: this.#config.windowSwitch,
+      persist: () => {
+        this.#api.updatePlatformAccessories([accessory]);
+      },
     });
     if (!cached) {
       // Registered after its services exist, so Apple Home sees a complete accessory.
@@ -239,11 +312,11 @@ export class HeatzyPlugin {
   }
 
   /** The sensors of the configured modules that are on the account, found by name or did. */
-  #roomSensorTargets(): readonly RoomSensorTarget[] {
+  #sensorTargets(sensors: PluginConfig['roomSensors']): readonly RoomSensorTarget[] {
     return this.#store
       .devices()
       .flatMap((device) =>
-        this.#config.roomSensors
+        sensors
           .filter(
             ({ module }) =>
               module === device.did.toLowerCase() || module === device.name.toLowerCase(),
